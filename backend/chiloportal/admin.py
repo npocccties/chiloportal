@@ -509,6 +509,8 @@ class LabelAdmin(OverallAdminOnly):
     list_display = ["name", "sample", "color", "sort_key", "badge_count"]
     list_editable = ["color", "sort_key"]
     search_fields = ["name"]
+    fields = ["name", "color", "preview", "sort_key"]
+    readonly_fields = ["preview"]
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(_badge_count=Count("badges"))
@@ -519,12 +521,23 @@ class LabelAdmin(OverallAdminOnly):
             '<span class="chiloportal-label chiloportal-label--{}">{}</span>', obj.color, obj.name
         )
 
+    @admin.display(description="見え方")
+    def preview(self, obj):
+        # 編集の画面の見本。名前や色を変えると、保存する前に見本も変わる（admin-preview.js）
+        return format_html(
+            '<span class="chiloportal-label chiloportal-label--{}" data-preview-color="id_color"'
+            ' data-preview-text="id_name" data-preview-placeholder="ラベル">{}</span>',
+            obj.color,
+            obj.name or "ラベル",
+        )
+
     @admin.display(description="付けているバッジの数", ordering="_badge_count")
     def badge_count(self, obj):
         return obj._badge_count
 
     class Media:
         css = {"all": ["chiloportal/admin.css"]}
+        js = ["chiloportal/admin-preview.js"]
 
 
 @admin.register(models.PortalSettings)
@@ -534,10 +547,15 @@ class PortalSettingsAdmin(OverallAdminOnly):
 
     @admin.display(description="NEW の見え方")
     def new_sample(self, obj):
-        return format_html('<span class="chiloportal-label chiloportal-label--{}">NEW</span>', obj.new_color)
+        # 色を変えると、保存する前に見本も変わる（admin-preview.js）
+        return format_html(
+            '<span class="chiloportal-label chiloportal-label--{}" data-preview-color="id_new_color">NEW</span>',
+            obj.new_color,
+        )
 
     class Media:
         css = {"all": ["chiloportal/admin.css"]}
+        js = ["chiloportal/admin-preview.js"]
 
     def has_add_permission(self, request):
         return False

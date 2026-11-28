@@ -304,8 +304,33 @@ class BadgeDisplayAdminTest(ShibbolethLoginMixin, BadgeDisplayTestBase):
         )
         # 選んだ色の見本が出る
         response = self.client.get(reverse("admin:chiloportal_portalsettings_change", args=[1]))
-        self.assertContains(response, '<span class="chiloportal-label chiloportal-label--green">NEW</span>', html=True)
+        self.assertContains(
+            response,
+            '<span class="chiloportal-label chiloportal-label--green" data-preview-color="id_new_color">NEW</span>',
+            html=True,
+        )
+        # 保存する前に見本を変えるスクリプト
+        self.assertContains(response, "chiloportal/admin-preview.js")
         self.assertEqual(PortalSettings.objects.count(), 1)
+
+    def test_label_form_has_preview(self):
+        self.login(self.overall)
+        response = self.client.get(reverse("admin:chiloportal_label_change", args=[self.limited.pk]))
+        self.assertContains(
+            response,
+            '<span class="chiloportal-label chiloportal-label--orange" data-preview-color="id_color"'
+            ' data-preview-text="id_name" data-preview-placeholder="ラベル">受講者限定</span>',
+            html=True,
+        )
+        self.assertContains(response, "chiloportal/admin-preview.js")
+        # 新しく作る画面では、名前を入れる前の見本を出す
+        response = self.client.get(reverse("admin:chiloportal_label_add"))
+        self.assertContains(
+            response,
+            '<span class="chiloportal-label chiloportal-label--gray" data-preview-color="id_color"'
+            ' data-preview-text="id_name" data-preview-placeholder="ラベル">ラベル</span>',
+            html=True,
+        )
 
     def test_label_sort_key_is_assigned(self):
         self.assertEqual([self.limited.sort_key, self.beginner.sort_key], [1, 2])
