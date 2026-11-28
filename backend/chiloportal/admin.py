@@ -517,8 +517,11 @@ class LabelAdmin(OverallAdminOnly):
 
     @admin.display(description="見え方")
     def sample(self, obj):
+        # 一覧の見本。同じ行の色を選び直すと、保存する前に見本も変わる（admin-preview.js）
         return format_html(
-            '<span class="chiloportal-label chiloportal-label--{}">{}</span>', obj.color, obj.name
+            '<span class="chiloportal-label chiloportal-label--{}" data-preview-row-color="color">{}</span>',
+            obj.color,
+            obj.name,
         )
 
     @admin.display(description="見え方")

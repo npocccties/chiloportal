@@ -313,6 +313,18 @@ class BadgeDisplayAdminTest(ShibbolethLoginMixin, BadgeDisplayTestBase):
         self.assertContains(response, "chiloportal/admin-preview.js")
         self.assertEqual(PortalSettings.objects.count(), 1)
 
+    def test_label_list_has_preview(self):
+        self.login(self.overall)
+        response = self.client.get(reverse("admin:chiloportal_label_changelist"))
+        self.assertContains(
+            response,
+            '<span class="chiloportal-label chiloportal-label--orange" data-preview-row-color="color">受講者限定</span>',
+            html=True,
+        )
+        # 同じ行に、名前が「-color」で終わる色の選択欄がある
+        self.assertRegex(response.content.decode(), r'<select name="form-\d+-color"')
+        self.assertContains(response, "chiloportal/admin-preview.js")
+
     def test_label_form_has_preview(self):
         self.login(self.overall)
         response = self.client.get(reverse("admin:chiloportal_label_change", args=[self.limited.pk]))
