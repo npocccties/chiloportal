@@ -153,13 +153,14 @@
    * DBが `/var/chiloportal.dump` にダンプ出力されます  
    * 上記ファイルは、環境変数 `DUMP_BACKUP_DIR` のディレクトリへ .tar.gz 形式で圧縮および格納されます
    * 古い圧縮ファイルは削除されます（環境変数 `DUMP_BACKUP_COUNT` で保持する期間を日数で指定）
+   * 続けて、画像のバックアップ（`server_media_backup.sh`）も実行します
 
    画像のバックアップ  
    ```
    chiloportal/backend/server_media_backup.sh
    ```
    * 管理画面でアップロードした画像（`backend/media`）を、`DUMP_BACKUP_DIR` に `chiloportal-media_{yyyyMMdd}.tar.gz` として控えます。保持する日数は DB と同じです
-   * DB のバックアップと同じタイミングで実行してください（下記の cron を参照）。戻すときは、このファイルを `backend` で展開します
+   * DB のバックアップ（`server_db_backup.sh`。`server_stop.sh`・`server_restart.sh` と、下記の cron から呼ばれる）のときに一緒に実行されます。画像だけを控えたいときは、このスクリプトを直接実行します。戻すときは、このファイルを `backend` で展開します
    
    DBリストア  
    ```
@@ -344,8 +345,8 @@ https://portal.example.org/admin
 * cron 式は以下の通り
    ```
    0 4 * * * /opt/chiloportal/backend/server_db_backup.sh
-   5 4 * * * /opt/chiloportal/backend/server_media_backup.sh
    ```
+* 画像（`backend/media`）のバックアップも、`server_db_backup.sh` から一緒に実行されます
 
 ## 本番サーバー
 ### サーバー構成

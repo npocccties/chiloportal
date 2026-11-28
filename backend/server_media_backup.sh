@@ -1,6 +1,6 @@
 #!/bin/sh
 # 管理画面でアップロードした画像（backend/media）を、DB のバックアップと同じ場所に圧縮して控える。
-# 保持する日数は DB と同じ（DUMP_BACKUP_COUNT）。DB のバックアップ（server_db_backup.sh）と同じタイミングで実行する。
+# 保持する日数は DB と同じ（DUMP_BACKUP_COUNT）。DB のバックアップ（server_db_backup.sh）の最後に呼ばれる。
 echo $0
 DIR=$(cd $(dirname $0); pwd)
 echo $DIR

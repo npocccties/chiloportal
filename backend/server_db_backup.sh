@@ -16,3 +16,6 @@ else
     echo "chiloportal.dumpが出力できませんでした。"
 fi
 
+# 管理画面でアップロードした画像も、DB と同じときに控える
+/bin/sh ./server_media_backup.sh
+
