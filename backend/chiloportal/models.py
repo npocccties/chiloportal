@@ -11,7 +11,7 @@
 #
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from . import revalidate
@@ -445,6 +445,7 @@ class WisdomBadges(models.Model):
         # 読み込んだ時点の公開状態。公開に切り替わったかどうかを save で判定する
         instance._loaded_status = instance.__dict__.get("status")
         instance._loaded_issuer_id = instance.__dict__.get("issuer_id")
+        instance._loaded_display_image = instance.__dict__.get("display_image")
         return instance
 
     def save(self, *args, **kwargs):
@@ -463,5 +464,12 @@ class WisdomBadges(models.Model):
         super().save(*args, **kwargs)
         # 機関ページのバッジの数が変わるので、前と今の担当機関のページを作り直す
         revalidate.request(getattr(self, "_loaded_issuer_id", None), self.issuer_id)
+        # 表示用の画像を差し替えた・外したときは、前の画像のファイルを消す（保存が確定してから）。
+        # 消したファイルも、画像のバックアップ（server_media_backup.sh）には残る
+        old_image = str(getattr(self, "_loaded_display_image", None) or "")
+        if old_image and old_image != self.display_image.name:
+            storage = self.display_image.storage
+            transaction.on_commit(lambda: storage.delete(old_image))
         self._loaded_status = self.status
         self._loaded_issuer_id = self.issuer_id
+        self._loaded_display_image = self.display_image.name

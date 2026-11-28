@@ -77,6 +77,21 @@ class BadgeImageValidationTest(TestCase):
             svg_file(b'<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://evil.example.org/x)"/></svg>')
         )
 
+    def test_rejects_animation_rewriting_attributes(self):
+        # 属性を後から書き換えて、href の確認をすり抜けるもの
+        self.assert_rejected(
+            svg_file(
+                b'<svg xmlns="http://www.w3.org/2000/svg"><a href="#x">'
+                b'<set attributeName="href" to="javascript:alert(1)"/><text>x</text></a></svg>'
+            )
+        )
+        self.assert_rejected(
+            svg_file(
+                b'<svg xmlns="http://www.w3.org/2000/svg"><a href="#x">'
+                b'<animate attributeName="href" values="javascript:alert(1)"/><text>x</text></a></svg>'
+            )
+        )
+
     def test_rejects_entities(self):
         self.assert_rejected(
             svg_file(b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>')
@@ -175,6 +190,35 @@ class BadgeDisplayApiTest(BadgeDisplayTestBase):
         self.assertTrue(data["is_new"])
         self.assertEqual(data["new_color"], "red")
         self.assertEqual(data["labels"], [{"name": "受講者限定", "color": "orange"}])
+
+
+class BadgeImageFileTest(BadgeDisplayTestBase):
+    def test_old_image_is_deleted_when_replaced_or_cleared(self):
+        badge = self.create_badge("badge")
+        badge.display_image = svg_file(SVG)
+        badge.save()
+        first = badge.display_image.name
+        storage = badge.display_image.storage
+        badge = WisdomBadges.objects.get(pk=badge.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            badge.display_image = svg_file(SVG)
+            badge.save()
+        second = badge.display_image.name
+        self.assertNotEqual(first, second)
+        self.assertFalse(storage.exists(first))
+        self.assertTrue(storage.exists(second))
+        # 画像のほかの項目だけを保存しても、画像は消えない
+        badge = WisdomBadges.objects.get(pk=badge.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            badge.new_dismissed = True
+            badge.save()
+        self.assertTrue(storage.exists(second))
+        # 画像を外すと消える
+        badge = WisdomBadges.objects.get(pk=badge.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            badge.display_image = None
+            badge.save()
+        self.assertFalse(storage.exists(second))
 
 
 class BadgeSortTest(BadgeDisplayTestBase):

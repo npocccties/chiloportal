@@ -17,8 +17,11 @@ MAX_IMAGE_BYTES = 2 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ALLOWED_EXTENSIONS = {".svg", ".png"}
 
-# 受け付けない SVG の要素（名前空間を外したもの）
-FORBIDDEN_SVG_ELEMENTS = {"script", "foreignobject", "iframe", "embed", "object", "audio", "video", "handler", "listener"}
+# 受け付けない SVG の要素（名前空間を外したもの）。
+# animate・set は、ほかの要素の属性（href など）を後から書き換えられるので、属性の確認をすり抜けないよう受け付けない
+FORBIDDEN_SVG_ELEMENTS = {
+    "script", "foreignobject", "iframe", "embed", "object", "audio", "video", "handler", "listener", "animate", "set",
+}
 # 参照してよいのは、同じ文書の中（#id）と埋め込みの画像（data:image/png など。SVG の埋め込みは不可）だけ
 ALLOWED_REFERENCE = re.compile(r"^(#|data:image/(png|jpeg|gif|webp);)", re.IGNORECASE)
 EXTERNAL_URL_IN_STYLE = re.compile(r"url\(\s*['\"]?(?!#)", re.IGNORECASE)

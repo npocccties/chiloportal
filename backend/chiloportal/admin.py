@@ -18,14 +18,12 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import redirect
+from django.utils.html import format_html
 
 from . import models
 
 # 権限はグループではなく役割（全体管理者・機関管理者）で分けるので、グループの画面は出さない
 admin.site.unregister(Group)
-
-
-from django.utils.html import format_html
 
 
 def is_overall_admin(user):
