@@ -45,6 +45,7 @@ function WisdomBadgesItem({ wisdomBadges }: Props) {
           <BadgeMarks
             className="ml-2"
             isNew={wisdomBadges.is_new}
+            newColor={wisdomBadges.new_color}
             labels={wisdomBadges.labels}
           />
         </h3>

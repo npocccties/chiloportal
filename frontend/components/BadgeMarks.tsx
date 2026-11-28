@@ -4,6 +4,8 @@ import { Label } from "api/@types";
 type Props = {
   className?: string;
   isNew?: boolean;
+  /** NEW の色（管理画面の「表示の設定」で選ぶ） */
+  newColor?: Label["color"];
   labels?: Label[];
 };
 
@@ -18,14 +20,24 @@ const labelColors: Record<Label["color"], string> = {
 };
 
 /** バッジ名の横に出す NEW とラベル */
-function BadgeMarks({ className, isNew, labels = [] }: Props) {
+function BadgeMarks({
+  className,
+  isNew,
+  newColor = "red",
+  labels = [],
+}: Props) {
   if (!isNew && labels.length === 0) return null;
   return (
     <span
       className={clsx("inline-flex flex-wrap gap-1 align-middle", className)}
     >
       {isNew && (
-        <span className="px-2 py-0.5 rounded-full text-xs font-bold text-white bg-red-600">
+        <span
+          className={clsx(
+            "px-2 py-0.5 rounded-full text-xs font-bold text-white",
+            labelColors[newColor] ?? labelColors.red,
+          )}
+        >
           NEW
         </span>
       )}

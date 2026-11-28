@@ -845,6 +845,16 @@ components:
         is_new:
           type: boolean
           description: 公開した日から、管理画面で設定した日数のあいだ true。バッジだけ
+        new_color:
+          type: string
+          description: NEW の色。管理画面の「表示の設定」で選ぶ（ラベルの color と同じ値）。バッジだけ
+          enum:
+            - gray
+            - blue
+            - green
+            - orange
+            - red
+            - purple
         labels:
           type: array
           description: バッジに付けたラベル。バッジだけ
@@ -933,6 +943,16 @@ components:
         is_new:
           type: boolean
           description: 公開した日から、管理画面で設定した日数のあいだ true。バッジだけ
+        new_color:
+          type: string
+          description: NEW の色。管理画面の「表示の設定」で選ぶ（ラベルの color と同じ値）。バッジだけ
+          enum:
+            - gray
+            - blue
+            - green
+            - orange
+            - red
+            - purple
         labels:
           type: array
           description: バッジに付けたラベル。バッジだけ

@@ -529,7 +529,15 @@ class LabelAdmin(OverallAdminOnly):
 
 @admin.register(models.PortalSettings)
 class PortalSettingsAdmin(OverallAdminOnly):
-    fields = ["new_badge_days", "default_sort"]
+    fields = ["new_badge_days", "new_color", "new_sample", "default_sort"]
+    readonly_fields = ["new_sample"]
+
+    @admin.display(description="NEW の見え方")
+    def new_sample(self, obj):
+        return format_html('<span class="chiloportal-label chiloportal-label--{}">NEW</span>', obj.new_color)
+
+    class Media:
+        css = {"all": ["chiloportal/admin.css"]}
 
     def has_add_permission(self, request):
         return False

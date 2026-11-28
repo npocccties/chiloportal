@@ -156,6 +156,15 @@ class BadgeDisplayApiTest(BadgeDisplayTestBase):
         settings.save()
         self.assertFalse(self.badges()["badges"][0]["is_new"])
 
+    def test_new_color_setting(self):
+        self.create_badge("badge", published_days_ago=10)
+        # 初期値は赤
+        self.assertEqual(self.badges()["badges"][0]["new_color"], "red")
+        settings = PortalSettings.load()
+        settings.new_color = Label.Color.PURPLE
+        settings.save()
+        self.assertEqual(self.badges()["badges"][0]["new_color"], "purple")
+
     def test_detail_has_new_fields(self):
         badge = self.create_badge("badge", published_days_ago=1)
         badge.labels.set([self.limited])
@@ -164,6 +173,7 @@ class BadgeDisplayApiTest(BadgeDisplayTestBase):
         )
         data = response.json()[0]
         self.assertTrue(data["is_new"])
+        self.assertEqual(data["new_color"], "red")
         self.assertEqual(data["labels"], [{"name": "受講者限定", "color": "orange"}])
 
 
@@ -285,11 +295,16 @@ class BadgeDisplayAdminTest(ShibbolethLoginMixin, BadgeDisplayTestBase):
         )
         response = self.client.post(
             reverse("admin:chiloportal_portalsettings_change", args=[1]),
-            {"new_badge_days": "90", "default_sort": "newest"},
+            {"new_badge_days": "90", "new_color": "green", "default_sort": "newest"},
         )
         self.assertEqual(response.status_code, 302)
         settings = PortalSettings.load()
-        self.assertEqual((settings.new_badge_days, settings.default_sort), (90, "newest"))
+        self.assertEqual(
+            (settings.new_badge_days, settings.new_color, settings.default_sort), (90, "green", "newest")
+        )
+        # 選んだ色の見本が出る
+        response = self.client.get(reverse("admin:chiloportal_portalsettings_change", args=[1]))
+        self.assertContains(response, '<span class="chiloportal-label chiloportal-label--green">NEW</span>', html=True)
         self.assertEqual(PortalSettings.objects.count(), 1)
 
     def test_label_sort_key_is_assigned(self):

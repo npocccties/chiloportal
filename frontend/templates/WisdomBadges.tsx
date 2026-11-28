@@ -78,6 +78,7 @@ export default function WisdomBadges({
           <BadgeMarks
             className="mb-2"
             isNew={wisdomBadges.is_new}
+            newColor={wisdomBadges.new_color}
             labels={wisdomBadges.labels}
           />
           <ul className="flex items-center gap-4 mb-2">

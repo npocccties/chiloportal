@@ -341,6 +341,9 @@ class PortalSettings(models.Model):
         default=Sort.OLDEST,
         help_text="利用者が並び順を選ぶ前の並び順。新しい順は、公開した日の新しい順（公開日の分からない既存のバッジは後ろ）。",
     )
+    new_color = models.CharField(
+        "NEW の色", max_length=16, choices=Label.Color.choices, default=Label.Color.RED
+    )
 
     class Meta:
         managed = True
