@@ -501,6 +501,11 @@ class WisdomBadges(models.Model):
         "NEW を外す", default=False, help_text="公開した日から決まった日数のあいだ出る「NEW」を、このバッジだけ外す。"
     )
     labels = models.ManyToManyField(Label, blank=True, related_name="badges", verbose_name="ラベル")
+    import_excluded = models.BooleanField(
+        "取り込み対象から除外",
+        default=False,
+        help_text="除外したバッジは、取り込み直しや取り込みで更新しない（ポータルの表示は変わらない）。",
+    )
 
     class Meta:
         managed = True
@@ -864,3 +869,119 @@ def validate_link(value, field):
     if value.startswith(("https://", "http://")):
         return
     raise ValidationError({field: "/ から始まるパスか、http:// または https:// から始まる URL を入力してください。"})
+
+
+# ---------------------------------------------------------------------------
+# 取り込み（Moodle の登録、取り込みの依頼と結果）
+# 取り込みの依頼は、裏で動く取り込みのコンテナ（import_worker）が順に処理する。
+# ---------------------------------------------------------------------------
+
+
+class Moodle(models.Model):
+    """バッジを取り込む Moodle。機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める。"""
+
+    name = models.CharField("名前", max_length=256)
+    url = models.URLField("URL", max_length=2048, help_text="Moodle のトップの URL。例：https://lms.example.org/")
+    issuers = models.ManyToManyField(
+        Issuer,
+        blank=True,
+        related_name="moodles",
+        verbose_name="使うバッジ発行機関",
+        help_text="この Moodle のバッジを取り込める機関。機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める。",
+    )
+
+    class Meta:
+        managed = True
+        db_table = "moodle"
+        verbose_name = "Moodle"
+        verbose_name_plural = "Moodle"
+        ordering = ["name", "pk"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def host(self):
+        """取り込める URL と比べるホスト（小文字・ポート付き。importer.normalize_host と同じ形）。"""
+        from .importer import normalize_host
+
+        return normalize_host(self.url)
+
+
+class ImportJob(models.Model):
+    """取り込みの依頼（URL・CSV・取り込み直し）。1件ごとの結果は ImportItem に入る。"""
+
+    class Kind(models.TextChoices):
+        URL = "url", "URL"
+        CSV = "csv", "CSV"
+        REIMPORT = "reimport", "取り込み直し"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "待ち"
+        RUNNING = "running", "取り込み中"
+        DONE = "done", "終わり"
+
+    kind = models.CharField("種類", max_length=16, choices=Kind.choices)
+    status = models.CharField("状態", max_length=16, choices=Status.choices, default=Status.QUEUED)
+    # 依頼の記録なので、ユーザーやカテゴリを消しても残す（SET_NULL）
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="import_jobs",
+        verbose_name="実行者",
+        db_index=False,
+    )
+    created_at = models.DateTimeField("依頼した日時", auto_now_add=True)
+    started_at = models.DateTimeField("始めた日時", null=True, blank=True)
+    # 取り込みのコンテナが、この依頼を処理していることを示す時刻（1件ごとに更新する）。
+    # 長く更新されない取り込み中の依頼は、コンテナが止まったものとして待ちに戻す（import_worker）
+    heartbeat_at = models.DateTimeField("最後に進んだ日時", null=True, blank=True)
+    finished_at = models.DateTimeField("終えた日時", null=True, blank=True)
+    note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名など。")
+
+    class Meta:
+        managed = True
+        db_table = "import_job"
+        verbose_name = "取り込み"
+        verbose_name_plural = "取り込み"
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()}（{timezone.localtime(self.created_at):%Y-%m-%d %H:%M}）"
+
+
+class ImportItem(models.Model):
+    """取り込みの1件（1つのバッジの URL）と、その結果。"""
+
+    class Result(models.TextChoices):
+        PENDING = "pending", "待ち"
+        CREATED = "created", "新規"
+        UPDATED = "updated", "更新"
+        UNCHANGED = "unchanged", "変更なし"
+        EXCLUDED = "excluded", "除外中のため取り込まず"
+        ERROR = "error", "エラー"
+
+    job = models.ForeignKey(ImportJob, models.CASCADE, related_name="items", verbose_name="取り込み", db_index=False)
+    url = models.TextField("バッジの URL")
+    portal_category = models.ForeignKey(
+        PortalCategory, models.SET_NULL, null=True, blank=True, verbose_name="カテゴリ", db_index=False
+    )
+    result = models.CharField("結果", max_length=16, choices=Result.choices, default=Result.PENDING)
+    message = models.TextField("理由・メモ", blank=True)
+    wisdom_badge = models.ForeignKey(
+        WisdomBadges, models.SET_NULL, null=True, blank=True, verbose_name="バッジ", db_index=False
+    )
+    processed_at = models.DateTimeField("取り込んだ日時", null=True, blank=True)
+
+    class Meta:
+        managed = True
+        db_table = "import_item"
+        verbose_name = "取り込みの結果"
+        verbose_name_plural = "取り込みの結果"
+        ordering = ["pk"]
+        indexes = [models.Index(fields=["job", "result"], name="import_item_job_result_idx")]
+
+    def __str__(self):
+        return self.url
