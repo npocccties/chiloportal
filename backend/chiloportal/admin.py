@@ -7,6 +7,8 @@
 #   担当機関のバッジだけを見て、公開・非表示とカテゴリを変えられる。
 # ログインは学認（auth.py・admin_site.py）。管理ユーザーは eppn をユーザー名にして、パスワードなしで登録する。
 #
+from datetime import timedelta
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.widgets import FilteredSelectMultiple
@@ -19,6 +21,8 @@ from django.db import models as django_models
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import redirect
+from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from . import models
@@ -132,7 +136,7 @@ class KnowledgeBadgesInline(admin.TabularInline):
 class WisdomBadgesForm(forms.ModelForm):
     class Meta:
         model = models.WisdomBadges
-        fields = ["status", "portal_category", "labels", "new_dismissed", "display_image"]
+        fields = ["status", "portal_category", "labels", "new_dismissed", "display_image", "import_excluded"]
         widgets = {"labels": forms.CheckboxSelectMultiple}
 
     def __init__(self, *args, **kwargs):
@@ -180,11 +184,11 @@ class WisdomBadgesAdmin(IssuerScoped):
     readonly_fields = ["issuer", "published_at", "image_preview", *moodle_fields]
     list_display = ["name", "status", "portal_category", "label_names", "issuer", "published_at", "issuer_name"]
     list_display_links = ["name"]
-    list_filter = ["status", UnmappedFilter, "issuer", "portal_category", "labels"]
+    list_filter = ["status", UnmappedFilter, "issuer", "portal_category", "labels", "import_excluded"]
     list_select_related = ["issuer", "portal_category"]
     search_fields = ["name", "description", "tags", "alignments_targetname", "issuer_name", "issuer_url", "badge_class_id"]
     ordering = ["-pk"]
-    actions = ["publish", "hide"]
+    actions = ["publish", "hide", "reimport", "exclude_from_import", "include_in_import"]
     inlines = [KnowledgeBadgesInline]
     list_per_page = 50
 
@@ -265,6 +269,35 @@ class WisdomBadgesAdmin(IssuerScoped):
                 self.log_change(request, badge, "ポータル非表示にしました。")
                 hidden += 1
         self.message_user(request, f"{hidden} 件のバッジをポータル非表示にしました。", messages.SUCCESS)
+
+    @admin.action(description="選んだバッジを Moodle から取り込み直す")
+    def reimport(self, request, queryset):
+        from .importer import create_job
+
+        badges = list(queryset.order_by("pk"))
+        job = create_job(
+            models.ImportJob.Kind.REIMPORT,
+            request.user,
+            [(badge.badge_class_id, None, "") for badge in badges],
+            # 登録済みのバッジの URL なので、Moodle の割り当ては確かめない
+            check_hosts=False,
+        )
+        url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
+        self.message_user(
+            request,
+            format_html('{} 件のバッジの取り込み直しを依頼しました。<a href="{}">進み具合と結果</a>', len(badges), url),
+            messages.SUCCESS,
+        )
+
+    @admin.action(description="選んだバッジを取り込み対象から除外する")
+    def exclude_from_import(self, request, queryset):
+        count = queryset.update(import_excluded=True)
+        self.message_user(request, f"{count} 件のバッジを取り込み対象から除外しました。", messages.SUCCESS)
+
+    @admin.action(description="選んだバッジの取り込み対象からの除外を外す")
+    def include_in_import(self, request, queryset):
+        count = queryset.update(import_excluded=False)
+        self.message_user(request, f"{count} 件のバッジの除外を外しました。", messages.SUCCESS)
 
 
 @admin.register(models.KnowledgeBadges)
@@ -934,3 +967,196 @@ class DashboardSectionAdmin(OverallAdminOnly):
     list_editable = ["sort_key"]
     fields = ["heading", "body", "sort_key"]
     formfield_overrides = {django_models.TextField: {"widget": forms.Textarea(attrs={"rows": 10, "cols": 100})}}
+
+
+# ---------------------------------------------------------------------------
+# 取り込み（Moodle の登録、URL・CSV の取り込みと結果）
+# ---------------------------------------------------------------------------
+
+
+@admin.register(models.Moodle)
+class MoodleAdmin(OverallAdminOnly):
+    list_display = ["name", "url", "issuer_names"]
+    search_fields = ["name", "url", "issuers__name"]
+    fields = ["name", "url", "issuers"]
+    filter_horizontal = ["issuers"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("issuers")
+
+    @admin.display(description="使うバッジ発行機関")
+    def issuer_names(self, obj):
+        return "、".join(str(issuer) for issuer in obj.issuers.all())
+
+
+class ImportJobAddForm(forms.ModelForm):
+    """取り込みの依頼。URL を1つ入れるか、CSV をアップロードする。"""
+
+    url = forms.CharField(
+        label="バッジの URL",
+        required=False,
+        widget=forms.TextInput(attrs={"size": 80}),
+        help_text="Moodle のバッジの JSON の URL。例：https://lms.example.org/badges/badge_json.php?id=1",
+    )
+    portal_category = forms.ModelChoiceField(
+        label="カテゴリ",
+        queryset=models.PortalCategory.objects.order_by("sort_key", "pk"),
+        required=False,
+        help_text="URL で取り込むときのカテゴリ。新しく取り込むバッジに設定する（取り込み直しでは変えない）。あとで管理画面で設定してもよい。",
+    )
+    csv_file = forms.FileField(
+        label="CSV",
+        required=False,
+        help_text="1行ごとに「バッジの URL,カテゴリの ID」（カテゴリの ID は省略できる）。UTF-8 で保存する。",
+    )
+
+    class Meta:
+        model = models.ImportJob
+        fields = []
+
+    def clean(self):
+        from .importer import MAX_CSV_ROWS, parse_csv
+
+        data = super().clean()
+        url = (data.get("url") or "").strip()
+        csv_file = data.get("csv_file")
+        if bool(url) == bool(csv_file):
+            raise forms.ValidationError("バッジの URL か CSV の、どちらか一方を指定してください。")
+        if url:
+            self.entries = [(url, data.get("portal_category"), "")]
+            self.kind, self.note = models.ImportJob.Kind.URL, ""
+            return data
+        try:
+            text = csv_file.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise forms.ValidationError("CSV を UTF-8 で保存してください。")
+        rows = parse_csv(text)
+        if not rows:
+            raise forms.ValidationError("CSV に取り込むバッジがありません。")
+        if len(rows) > MAX_CSV_ROWS:
+            raise forms.ValidationError(f"1回の CSV で取り込めるのは {MAX_CSV_ROWS} 件までです。")
+        categories = {str(c.pk): c for c in models.PortalCategory.objects.all()}
+        self.entries = []
+        for number, row_url, category_id in rows:
+            category, error = None, ""
+            if category_id:
+                category = categories.get(category_id)
+                if category is None:
+                    error = f"{number} 行目：カテゴリの ID（{category_id}）が見つかりません。"
+            self.entries.append((row_url, category, error))
+        self.kind, self.note = models.ImportJob.Kind.CSV, csv_file.name[:256]
+        return data
+
+
+class ImportItemInline(admin.TabularInline):
+    model = models.ImportItem
+    fields = ["url", "portal_category", "result", "message", "badge_link"]
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+    verbose_name_plural = "結果"
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return is_overall_admin(request.user) or is_issuer_admin(request.user)
+
+    @admin.display(description="バッジ")
+    def badge_link(self, obj):
+        if obj.wisdom_badge_id is None:
+            return "－"
+        url = reverse("admin:chiloportal_wisdombadges_change", args=[obj.wisdom_badge_id])
+        return format_html('<a href="{}">{}</a>', url, obj.wisdom_badge)
+
+
+def result_counts(job):
+    """結果ごとの件数（例：新規 2・更新 1・エラー 1）。"""
+    counts = (
+        job.items.values("result").annotate(count=Count("pk")).order_by()
+    )
+    labels = dict(models.ImportItem.Result.choices)
+    order = list(labels)
+    parts = sorted(counts, key=lambda c: order.index(c["result"]))
+    return "・".join(f"{labels[c['result']]} {c['count']}" for c in parts) or "－"
+
+
+@admin.register(models.ImportJob)
+class ImportJobAdmin(admin.ModelAdmin):
+    """取り込みの依頼と結果。機関管理者は、自分が依頼したものだけを見る。"""
+
+    change_form_template = "admin/chiloportal/importjob/change_form.html"
+    form = ImportJobAddForm
+    list_display = ["__str__", "kind", "note", "created_by", "status", "summary"]
+    list_filter = ["status", "kind"]
+    inlines = [ImportItemInline]
+    detail_fields = ["kind", "status", "created_by", "created_at", "started_at", "finished_at", "note", "summary"]
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request).select_related("created_by")
+        if is_overall_admin(request.user):
+            return queryset
+        return queryset.filter(created_by=request.user)
+
+    def get_fields(self, request, obj=None):
+        return self.detail_fields if obj else ["url", "portal_category", "csv_file"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.detail_fields if obj else []
+
+    def get_inlines(self, request, obj):
+        return self.inlines if obj else []
+
+    @admin.display(description="結果")
+    def summary(self, obj):
+        return result_counts(obj)
+
+    def has_module_permission(self, request):
+        return is_overall_admin(request.user) or is_issuer_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        if not self.has_module_permission(request):
+            return False
+        return obj is None or is_overall_admin(request.user) or obj.created_by_id == request.user.pk
+
+    def has_add_permission(self, request):
+        return self.has_module_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        # 結果は書き換えない（見るだけ）
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        from .importer import create_job
+
+        job = create_job(form.kind, request.user, form.entries, note=form.note)
+        obj.pk = job.pk
+        obj.created_at = job.created_at
+        obj.kind = job.kind
+
+    def save_related(self, request, form, formsets, change):
+        pass
+
+    def response_add(self, request, obj, post_url_continue=None):
+        # 依頼したら、進み具合と結果の画面を開く
+        return redirect("admin:chiloportal_importjob_change", obj.pk)
+
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        job = self.get_object(request, object_id)
+        extra_context = extra_context or {}
+        if job is not None and job.status != models.ImportJob.Status.DONE:
+            # 取り込み中は、3秒ごとに画面を読み直して進み具合を出す
+            extra_context["auto_refresh"] = True
+            if job.status == models.ImportJob.Status.QUEUED and timezone.now() - job.created_at > timedelta(minutes=1):
+                self.message_user(
+                    request,
+                    "取り込みが始まっていません。取り込みのコンテナ（worker）が動いているか、サーバーの管理者に確かめてください。",
+                    messages.WARNING,
+                )
+        return super().change_view(request, object_id, form_url, extra_context)

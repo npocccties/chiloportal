@@ -189,7 +189,7 @@ log_fname = ""
 args = sys.argv
 if "runserver" in args:
     log_fname = "backend_api.log"
-elif "import_badge" in args:
+elif "import_badge" in args or "import_worker" in args:
     log_fname = "import_badge.log"
 else:
     # サーバー環境だと runserver を使用しないので、APIのログにしておく
