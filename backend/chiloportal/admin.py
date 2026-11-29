@@ -320,11 +320,15 @@ class LearningContentInline(admin.TabularInline):
     extra = 0
     verbose_name_plural = "学習コンテンツ（機関ページに出すリンク。表示順の小さい順）"
 
-    # 機関管理者も、担当機関の学習コンテンツを編集できる
+    # 機関管理者も、担当機関の学習コンテンツを編集できる。
+    # この欄は「機関ページ」の画面の中にしか出ず、担当機関かどうかはその画面（IssuerPageAdmin.in_scope）で確かめている。
+    # 登録済みの行を読み出すときは機関が渡されない（obj が None）ので、そのときは機関管理者なら許す。
     def _allowed(self, request, obj):
         if is_overall_admin(request.user):
             return True
-        return is_issuer_admin(request.user) and obj is not None and obj.admins.filter(pk=request.user.pk).exists()
+        if not is_issuer_admin(request.user):
+            return False
+        return obj is None or obj.admins.filter(pk=request.user.pk).exists()
 
     def has_view_permission(self, request, obj=None):
         return self._allowed(request, obj)

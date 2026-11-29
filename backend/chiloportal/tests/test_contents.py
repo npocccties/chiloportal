@@ -81,6 +81,17 @@ class ContentsModelTest(TestCase):
         with self.assertRaises(ValidationError):
             Post(issuer=univ, title="重複", slug="20260401-01", published_on=date(2026, 4, 1)).full_clean()
 
+    def test_learning_content_and_menu_link_accept_portal_paths(self):
+        univ = Issuer.objects.create(name="A大学")
+        for url in ["/wisdom_badges/1", "https://example.org/"]:
+            LearningContent(issuer=univ, name="教材", url=url, sort_key=1).full_clean()
+            SitePage(kind=SitePage.Kind.LINK, title="リンク", url=url).full_clean()
+        for url in ["javascript:alert(1)", "//example.org/", "example.org"]:
+            with self.assertRaises(ValidationError, msg=url):
+                LearningContent(issuer=univ, name="教材", url=url, sort_key=1).full_clean()
+            with self.assertRaises(ValidationError, msg=url):
+                SitePage(kind=SitePage.Kind.LINK, title="リンク", url=url).full_clean()
+
     def test_link_target_rules(self):
         for url in ["/posts/1", "https://example.org/"]:
             TopButton(label="ボタン", url=url).full_clean(exclude=["top"])
@@ -242,6 +253,31 @@ class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
         self.assertEqual(list(univ.learning_contents.values_list("name", flat=True)), ["教材"])
         # 機関の基本情報は変えられない
         self.assertEqual(univ.name, "A大学")
+
+    def test_issuer_admin_sees_and_edits_existing_learning_contents(self):
+        content = LearningContent.objects.create(issuer=self.univ, name="登録済みの教材", url="https://example.org/oer")
+        self.login(self.issuer_admin)
+        url = reverse("admin:chiloportal_issuerpage_change", args=[self.univ.pk])
+        response = self.client.get(url)
+        self.assertContains(response, "登録済みの教材")
+        response = self.client.post(
+            url,
+            {
+                "learning_contents-TOTAL_FORMS": "1",
+                "learning_contents-INITIAL_FORMS": "1",
+                "learning_contents-MIN_NUM_FORMS": "0",
+                "learning_contents-MAX_NUM_FORMS": "1000",
+                "learning_contents-0-id": str(content.pk),
+                "learning_contents-0-issuer": str(self.univ.pk),
+                "learning_contents-0-name": "直した教材",
+                "learning_contents-0-url": "/wisdom_badges/1",
+                "learning_contents-0-description": "",
+                "learning_contents-0-sort_key": "1",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        content.refresh_from_db()
+        self.assertEqual((content.name, content.url), ("直した教材", "/wisdom_badges/1"))
 
     def test_issuer_admin_cannot_open_other_issuer_or_overall_pages(self):
         self.login(self.issuer_admin)

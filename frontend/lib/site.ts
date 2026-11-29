@@ -67,5 +67,9 @@ export function menuHref(item: MenuItem): LinkProps["href"] {
   return pagesPath._slug(item.slug ?? "").$url();
 }
 
-/** 外部リンクか否か（新しいタブで開く） */
-export const isExternal = (item: MenuItem): boolean => Boolean(item.url);
+/** ポータルの外へのリンクか否か（新しいタブで開く）。/ から始まるパスはポータルの中 */
+export const isExternalUrl = (url: string): boolean => /^https?:\/\//.test(url);
+
+/** メニュー・フッターの項目が、ポータルの外へのリンクか否か */
+export const isExternal = (item: MenuItem): boolean =>
+  Boolean(item.url && isExternalUrl(item.url));

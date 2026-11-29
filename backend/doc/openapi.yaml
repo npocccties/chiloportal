@@ -744,6 +744,7 @@ components:
           type: string
         url:
           type: string
+          description: URL、またはポータルの中の / から始まるパス
         description:
           type: string
       required:
@@ -805,7 +806,7 @@ components:
             - body
     MenuItem:
       type: object
-      description: メニュー・フッターの項目。固定ページなら slug、外部リンクなら url が入る
+      description: メニュー・フッターの項目。固定ページなら slug、外部リンクなら url（URL、またはポータルの中の / から始まるパス）が入る
       properties:
         title:
           type: string

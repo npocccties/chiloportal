@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { withLayoutProps, menuHref } from "lib/site";
+import { withLayoutProps, menuHref, isExternal } from "lib/site";
 
 vi.mock("lib/client", () => ({
   client: {
@@ -62,6 +62,20 @@ describe("withLayoutProps", () => {
         );
       }
     }
+  });
+});
+
+describe("isExternal", () => {
+  test("http(s) の URL はポータルの外、/ から始まるパスはポータルの中", () => {
+    expect(
+      isExternal({ title: "外", slug: null, url: "https://example.org/" }),
+    ).toBe(true);
+    expect(isExternal({ title: "中", slug: null, url: "/discover" })).toBe(
+      false,
+    );
+    expect(isExternal({ title: "ページ", slug: "contact", url: null })).toBe(
+      false,
+    );
   });
 });
 

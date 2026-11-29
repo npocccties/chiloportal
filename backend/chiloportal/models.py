@@ -569,7 +569,11 @@ class LearningContent(models.Model):
         Issuer, models.CASCADE, related_name="learning_contents", verbose_name="バッジ発行機関", db_index=False
     )
     name = models.CharField("名前", max_length=256)
-    url = models.URLField("URL", max_length=2048)
+    url = models.CharField(
+        "リンク先",
+        max_length=2048,
+        help_text="URL、またはポータルの中の / から始まるパス（例：/wisdom_badges/1）。ポータルの中は同じタブ、外は新しいタブで開く。",
+    )
     description = models.TextField("説明", blank=True)
     sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
 
@@ -582,6 +586,10 @@ class LearningContent(models.Model):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        validate_link(self.url, "url")
 
     def save(self, *args, **kwargs):
         if self.sort_key is None:
@@ -674,7 +682,12 @@ class SitePage(models.Model):
         help_text="固定ページの URL（/文字列）。例：about_site。外部リンクでは使わない。",
     )
     body = models.TextField("本文", blank=True, help_text="Markdown で書く。HTML は使えない。外部リンクでは使わない。")
-    url = models.URLField("リンク先", max_length=2048, blank=True, help_text="外部リンクの URL。固定ページでは使わない。")
+    url = models.CharField(
+        "リンク先",
+        max_length=2048,
+        blank=True,
+        help_text="外部リンクの URL、またはポータルの中の / から始まるパス（例：/discover）。固定ページでは使わない。",
+    )
     in_menu = models.BooleanField("メニュー・フッターに出す", default=False)
     sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
     updated_at = models.DateTimeField("更新日時", auto_now=True)
@@ -705,6 +718,8 @@ class SitePage(models.Model):
                 raise ValidationError({"slug": "同じ URL の文字列の固定ページがすでにあります。"})
         elif not self.url:
             raise ValidationError({"url": "外部リンクにはリンク先が必要です。"})
+        else:
+            validate_link(self.url, "url")
 
     def save(self, *args, **kwargs):
         if self.sort_key is None:
