@@ -12,3 +12,5 @@ gunicorn==27.0.1
 psycopg2-binary==2.9.13
 requests==2.34.2
 bcrypt==4.3.0
+# Moodle のトークンの暗号化（chiloportal/tokens.py）
+cryptography==50.0.2

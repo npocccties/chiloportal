@@ -37,7 +37,7 @@ class Command(BadgeImporter, BaseCommand):
         # 指定した URL の Moodle からだけ取ってくる（スタンプ・画像・リダイレクト先も）
         self.source_host = normalize_host(options["url"]) or None
         try:
-            json = self.request_get_json(options["url"])
+            json = self.request_badge_json(options["url"])
             self.do_import(json, options["pcid"])
             self.stdout.write("OK")
         except AppException as e:

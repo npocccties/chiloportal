@@ -990,12 +990,73 @@ class DashboardSectionAdmin(OverallAdminOnly):
 # ---------------------------------------------------------------------------
 
 
+class MoodleForm(forms.ModelForm):
+    """Moodle の登録。トークンは入れたときだけ暗号化して保存し、画面には出さない。"""
+
+    token_input = forms.CharField(
+        label="トークン",
+        required=False,
+        strip=True,
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "off", "size": 40}),
+        help_text="Moodle で作った、サービス「CHiLO-Portal」のトークン。入れたときだけ変える（空のままなら今のトークンのまま）。",
+    )
+    clear_token = forms.BooleanField(label="トークンを消す", required=False)
+
+    class Meta:
+        model = models.Moodle
+        fields = ["name", "url", "issuers", "sync_enabled", "sync_time", "new_badges"]
+
+    def clean(self):
+        from . import tokens
+
+        data = super().clean()
+        token = data.get("token_input")
+        if token and not tokens.key_configured():
+            raise forms.ValidationError(
+                f"トークンを保存するには、サーバーの環境変数 {tokens.KEY_ENV} を設定してください（サーバーの管理者に依頼してください）。"
+            )
+        has_token = bool(token) or (bool(self.instance.token) and not data.get("clear_token"))
+        if data.get("sync_enabled") and not has_token:
+            self.add_error("sync_enabled", "定期の問い合わせには、トークンが必要です。")
+        return data
+
+
+def token_status(moodle):
+    """トークンの状態（画面に出す。トークンそのものは出さない）。"""
+    from . import tokens
+
+    if not moodle.token:
+        return "未設定"
+    try:
+        token = tokens.decrypt(moodle.token)
+    except tokens.TokenKeyMissing as e:
+        return f"読めません：{e}"
+    except tokens.TokenUnreadable:
+        return "入れ直しが必要（今の鍵で読めません）"
+    return f"設定済み（末尾 …{token[-4:]}）"
+
+
 @admin.register(models.Moodle)
 class MoodleAdmin(OverallAdminOnly):
-    list_display = ["name", "url", "issuer_names"]
+    form = MoodleForm
+    change_form_template = "admin/chiloportal/moodle/change_form.html"
+    list_display = ["name", "url", "issuer_names", "sync_summary", "last_sync"]
     search_fields = ["name", "url", "issuers__name"]
-    fields = ["name", "url", "issuers"]
     filter_horizontal = ["issuers"]
+    readonly_fields = ["token_state", "next_sync_at", "last_sync", "badge_list_link"]
+    actions = ["sync_now"]
+    fieldsets = [
+        (None, {"fields": ["name", "url", "issuers"]}),
+        (
+            "Moodle との連携（Moodle にプラグイン local_chiloportal を入れて使う）",
+            {
+                "fields": [
+                    "token_state", "token_input", "clear_token", "sync_enabled", "sync_time", "new_badges",
+                    "next_sync_at", "last_sync", "badge_list_link",
+                ]
+            },
+        ),
+    ]
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("issuers")
@@ -1003,6 +1064,155 @@ class MoodleAdmin(OverallAdminOnly):
     @admin.display(description="使うバッジ発行機関")
     def issuer_names(self, obj):
         return "、".join(str(issuer) for issuer in obj.issuers.all())
+
+    @admin.display(description="トークン")
+    def token_state(self, obj):
+        return token_status(obj)
+
+    @admin.display(description="定期の問い合わせ")
+    def sync_summary(self, obj):
+        return f"毎日 {obj.sync_time:%H:%M}" if obj.sync_enabled else "オフ"
+
+    @admin.display(description="最後の問い合わせ")
+    def last_sync(self, obj):
+        if obj.last_synced_at is None:
+            return "－"
+        job = obj.import_jobs.filter(kind=models.ImportJob.Kind.SYNC).order_by("-created_at", "-pk").first()
+        mark = "成功" if obj.last_sync_ok else "失敗"
+        text = f"{timezone.localtime(obj.last_synced_at):%Y-%m-%d %H:%M} {mark}：{obj.last_sync_message}"
+        if job is None:
+            return text
+        return format_html('<a href="{}">{}</a>', reverse("admin:chiloportal_importjob_change", args=[job.pk]), text)
+
+    @admin.display(description="Moodle のバッジ")
+    def badge_list_link(self, obj):
+        if obj.pk is None:
+            return "－"
+        url = reverse("admin:chiloportal_moodlebadge_changelist") + f"?moodle__id__exact={obj.pk}"
+        return format_html('<a href="{}">候補とバッジの一覧</a>', url)
+
+    def save_model(self, request, obj, form, change):
+        from . import tokens
+
+        if form.cleaned_data.get("token_input"):
+            obj.token = tokens.encrypt(form.cleaned_data["token_input"])
+        elif form.cleaned_data.get("clear_token"):
+            obj.token = ""
+        if not obj.sync_enabled:
+            obj.next_sync_at = None
+        elif not change or obj.next_sync_at is None or {"sync_enabled", "sync_time"} & set(form.changed_data):
+            obj.schedule_next_sync()
+        super().save_model(request, obj, form, change)
+
+    def queue_syncs(self, request, moodles):
+        from .moodle_sync import queue_sync
+
+        for moodle in moodles:
+            if not moodle.token:
+                self.message_user(request, f"{moodle} はトークンが設定されていないので、問い合わせません。", messages.WARNING)
+                continue
+            job = queue_sync(moodle, request.user)
+            url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
+            self.message_user(
+                request, format_html('{} への問い合わせを依頼しました。<a href="{}">進み具合と結果</a>', moodle, url), messages.SUCCESS
+            )
+
+    @admin.action(description="選んだ Moodle に今すぐ問い合わせる")
+    def sync_now(self, request, queryset):
+        self.queue_syncs(request, queryset)
+
+    def response_change(self, request, obj):
+        if "_sync_now" in request.POST:
+            self.queue_syncs(request, [obj])
+            return redirect("admin:chiloportal_moodle_change", obj.pk)
+        return super().response_change(request, obj)
+
+
+class MoodleBadgeShowFilter(admin.SimpleListFilter):
+    """既定は、取り込める候補（まだ取り込んでいない、有効な能力バッジ）だけを出す。"""
+
+    title = "表示"
+    parameter_name = "show"
+
+    def lookups(self, request, model_admin):
+        return [("wisdom", "能力バッジすべて"), ("all", "すべてのバッジ")]
+
+    def choices(self, changelist):
+        yield {
+            "selected": self.value() is None,
+            "query_string": changelist.get_query_string(remove=[self.parameter_name]),
+            "display": "取り込める候補",
+        }
+        for value, label in self.lookup_choices:
+            yield {
+                "selected": self.value() == value,
+                "query_string": changelist.get_query_string({self.parameter_name: value}),
+                "display": label,
+            }
+
+    def queryset(self, request, queryset):
+        if self.value() == "all":
+            return queryset
+        if self.value() == "wisdom":
+            return queryset.filter(is_wisdom=True)
+        return queryset.filter(is_wisdom=True, status=models.MoodleBadge.Status.ACTIVE, wisdom_badge__isnull=True)
+
+
+@admin.register(models.MoodleBadge)
+class MoodleBadgeAdmin(admin.ModelAdmin):
+    """Moodle に問い合わせて分かったバッジ。候補を選んで取り込む。機関管理者は、担当機関に割り当てた Moodle のものだけを見る。"""
+
+    list_display = ["name", "moodle", "status", "course_name", "version", "wisdom_mark", "imported", "updated_at"]
+    list_filter = [MoodleBadgeShowFilter, "moodle", "status"]
+    list_select_related = ["moodle", "wisdom_badge"]
+    search_fields = ["name", "course_name", "version"]
+    actions = ["import_badges"]
+    list_per_page = 100
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if is_overall_admin(request.user):
+            return queryset
+        return queryset.filter(moodle__issuers__admins=request.user).distinct()
+
+    def has_module_permission(self, request):
+        return is_overall_admin(request.user) or is_issuer_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return self.has_module_permission(request)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="能力バッジ", ordering="is_wisdom")
+    def wisdom_mark(self, obj):
+        return check_mark(obj.is_wisdom)
+
+    @admin.display(description="取り込んだバッジ")
+    def imported(self, obj):
+        if obj.wisdom_badge_id is None:
+            return "－"
+        url = reverse("admin:chiloportal_wisdombadges_change", args=[obj.wisdom_badge_id])
+        return format_html('<a href="{}">{}</a>', url, obj.wisdom_badge)
+
+    @admin.action(description="選んだバッジを取り込む")
+    def import_badges(self, request, queryset):
+        from .importer import create_job
+
+        rows = list(queryset.order_by("moodle", "moodle_badge_id"))
+        job = create_job(models.ImportJob.Kind.CANDIDATE, request.user, [(row.json_url, None, "") for row in rows])
+        url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
+        self.message_user(
+            request,
+            format_html('{} 件のバッジの取り込みを依頼しました。<a href="{}">進み具合と結果</a>', len(rows), url),
+            messages.SUCCESS,
+        )
 
 
 class ImportJobAddForm(forms.ModelForm):
@@ -1111,7 +1321,9 @@ class ImportJobAdmin(admin.ModelAdmin):
     list_display = ["__str__", "kind", "note", "created_by", "status", "summary"]
     list_filter = ["status", "kind"]
     inlines = [ImportItemInline]
-    detail_fields = ["kind", "status", "created_by", "created_at", "started_at", "finished_at", "note", "summary"]
+    detail_fields = [
+        "kind", "status", "moodle", "created_by", "created_at", "started_at", "finished_at", "note", "error", "summary",
+    ]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request).select_related("created_by")

@@ -1,5 +1,6 @@
 #
 # 取り込みのコンテナで動かし続け、管理画面からの取り込みの依頼（ImportJob）を順に処理する。
+# Moodle の定期の問い合わせも、時刻になったらここで依頼に入れる（moodle_sync.queue_due_syncs）。
 #
 #   python manage.py import_worker          # 動かし続ける（docker compose の worker サービス）
 #   python manage.py import_worker --once   # 待っている依頼を1回だけ処理して終える
@@ -14,6 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from ...importer import process_job
+from ...moodle_sync import queue_due_syncs
 from ...models import ImportJob
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             resume_stale_jobs()
+            # 定期の問い合わせの時刻になった Moodle を、依頼に入れる
+            queue_due_syncs()
             job = take_job()
             if job is not None:
                 logger.info(f"Import job {job.pk} start")
