@@ -37,6 +37,35 @@ services:
       - db
       - migration
 
+  # 管理画面からの取り込み（URL・CSV・取り込み直し）を、裏で順に処理する
+  worker:
+    build:
+      context: .
+      args:
+        REQUIREMENTS: requirements-dev.txt
+    command: bash -c 'while !</dev/tcp/db/5432; do sleep 1; done; python /workspace/manage.py import_worker'
+    networks:
+      - app_network
+    volumes:
+      - ./:/workspace
+      - ${PWD}/${IMAGE_DIR}:/workspace/output/images/
+      - ./logs:/var/log/chiloportal/
+    environment:
+      - SECRET_KEY=$SECRET_KEY
+      - DB_HOST=$DB_HOST
+      - DB_NAME=$DB_NAME
+      - DB_USER=$DB_USER
+      - DB_PASS=$DB_PASS
+      - DEBUG=$DEBUG
+      - LOGGER_LEVEL=$LOGGER_LEVEL
+      - ALLOWED_HOSTS=$ALLOWED_HOSTS
+      - JUDGE_BADGE=$JUDGE_BADGE
+      - REVALIDATE_URL=$REVALIDATE_URL
+      - REVALIDATE_SECRET=$REVALIDATE_SECRET
+    depends_on:
+      - db
+      - migration
+
   migration:
     build:
       context: .
