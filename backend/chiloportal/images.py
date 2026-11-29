@@ -1,5 +1,5 @@
 #
-# 管理画面でアップロードする画像（バッジの表示用画像など）の確認と保存先
+# 管理画面でアップロードする画像（バッジの表示用画像、機関のロゴ・背景画像、トップのバナー）の確認と保存先
 #
 # SVG はスクリプトを埋め込めるので、スクリプト・イベント属性・外部への参照を含むものは受け付けない。
 # 配信する nginx でも、/media/ にはスクリプトを動かさない CSP を付ける（nginx.*.conf）。
@@ -14,7 +14,10 @@ from django.core.exceptions import ValidationError
 from django.utils.deconstruct import deconstructible
 
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
+# 機関ページの背景画像は写真が多いので、少し大きくてもよい
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+JPEG_SIGNATURE = b"\xff\xd8\xff"
 ALLOWED_EXTENSIONS = {".svg", ".png"}
 
 # 受け付けない SVG の要素（名前空間を外したもの）。
@@ -56,13 +59,12 @@ def check_svg(content):
             raise ValidationError("SVG の中で、外部のファイルを参照しています。")
 
 
-def validate_badge_image(file):
-    """バッジの表示用画像として、SVG と PNG だけを受け付ける。"""
+def _check_image(file, extensions, max_bytes, message):
     extension = os.path.splitext(file.name)[1].lower()
-    if extension not in ALLOWED_EXTENSIONS:
-        raise ValidationError("SVG か PNG の画像を選んでください。")
-    if file.size > MAX_IMAGE_BYTES:
-        raise ValidationError(f"画像のサイズは {MAX_IMAGE_BYTES // 1024 // 1024}MB までです。")
+    if extension not in extensions:
+        raise ValidationError(message)
+    if file.size > max_bytes:
+        raise ValidationError(f"画像のサイズは {max_bytes // 1024 // 1024}MB までです。")
     position = file.tell() if hasattr(file, "tell") else 0
     file.seek(0)
     content = file.read()
@@ -70,8 +72,28 @@ def validate_badge_image(file):
     if extension == ".png":
         if not content.startswith(PNG_SIGNATURE):
             raise ValidationError("PNG の画像ではありません。")
+    elif extension in (".jpg", ".jpeg"):
+        if not content.startswith(JPEG_SIGNATURE):
+            raise ValidationError("JPEG の画像ではありません。")
     else:
         check_svg(content)
+
+
+def validate_badge_image(file):
+    """バッジの表示用画像として、SVG と PNG だけを受け付ける。"""
+    _check_image(file, ALLOWED_EXTENSIONS, MAX_IMAGE_BYTES, "SVG か PNG の画像を選んでください。")
+
+
+def validate_logo_image(file):
+    """機関のロゴ・トップのバナーとして、SVG と PNG だけを受け付ける。"""
+    _check_image(file, ALLOWED_EXTENSIONS, MAX_IMAGE_BYTES, "SVG か PNG の画像を選んでください。")
+
+
+def validate_photo_image(file):
+    """機関ページの背景画像として、JPEG・PNG・SVG を受け付ける。"""
+    _check_image(
+        file, {".jpg", ".jpeg", ".png", ".svg"}, MAX_PHOTO_BYTES, "JPEG・PNG・SVG のいずれかの画像を選んでください。"
+    )
 
 
 @deconstructible

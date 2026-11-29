@@ -15,6 +15,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core import signing
 from django.core.exceptions import PermissionDenied
+from django.db import models as django_models
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import redirect
@@ -313,11 +314,105 @@ class IssuerMappingInline(admin.TabularInline):
         return False
 
 
+class LearningContentInline(admin.TabularInline):
+    model = models.LearningContent
+    fields = ["name", "url", "description", "sort_key"]
+    extra = 0
+    verbose_name_plural = "学習コンテンツ（機関ページに出すリンク。表示順の小さい順）"
+
+    # 機関管理者も、担当機関の学習コンテンツを編集できる
+    def _allowed(self, request, obj):
+        if is_overall_admin(request.user):
+            return True
+        return is_issuer_admin(request.user) and obj is not None and obj.admins.filter(pk=request.user.pk).exists()
+
+    def has_view_permission(self, request, obj=None):
+        return self._allowed(request, obj)
+
+    def has_add_permission(self, request, obj=None):
+        return self._allowed(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self._allowed(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._allowed(request, obj)
+
+
+def image_tag(field, size=160):
+    """管理画面で見せる、アップロードした画像の縮小表示。"""
+    if not field:
+        return "（画像なし）"
+    return format_html('<img src="{}" alt="" style="max-width:{}px;max-height:{}px">', field.url, size, size)
+
+
+@admin.register(models.IssuerPage)
+class IssuerPageAdmin(OverallAdminOnly):
+    """機関ページの掲載情報（ロゴ・背景画像・学習コンテンツ）。機関管理者は担当機関の分だけを変えられる。
+
+    機関の基本情報（名前・URL・連絡先・機関管理者・組み合わせ）は、全体管理者が「バッジ発行機関」で管理する。
+    """
+
+    list_display = ["name", "logo_thumbnail", "has_background", "content_count"]
+    search_fields = ["name"]
+    fields = ["name", "logo", "logo_preview", "background_image", "background_preview"]
+    readonly_fields = ["name", "logo_preview", "background_preview"]
+    inlines = [LearningContentInline]
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request).annotate(_content_count=Count("learning_contents"))
+        if is_overall_admin(request.user):
+            return queryset
+        return queryset.filter(admins=request.user)
+
+    @admin.display(description="ロゴ")
+    def logo_thumbnail(self, obj):
+        return image_tag(obj.logo, 40)
+
+    @admin.display(description="背景画像", boolean=True)
+    def has_background(self, obj):
+        return bool(obj.background_image)
+
+    @admin.display(description="学習コンテンツの数", ordering="_content_count")
+    def content_count(self, obj):
+        return obj._content_count
+
+    @admin.display(description="ロゴ（今の画像）")
+    def logo_preview(self, obj):
+        return image_tag(obj.logo)
+
+    @admin.display(description="背景画像（今の画像）")
+    def background_preview(self, obj):
+        return image_tag(obj.background_image, 320)
+
+    def in_scope(self, request, obj):
+        if obj is None or is_overall_admin(request.user):
+            return True
+        return obj.admins.filter(pk=request.user.pk).exists()
+
+    def has_module_permission(self, request):
+        return is_overall_admin(request.user) or is_issuer_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return self.has_module_permission(request) and self.in_scope(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self.has_view_permission(request, obj)
+
+    def has_add_permission(self, request):
+        # 機関は「バッジ発行機関」で登録する
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(models.Issuer)
 class IssuerAdmin(OverallAdminOnly):
     list_display = ["name", "url", "admin_names", "mapping_count", "badge_count"]
     search_fields = ["name", "url", "email", "mappings__issuer_name", "mappings__issuer_url"]
     filter_horizontal = ["admins"]
+    fields = ["name", "url", "email", "admins"]
     inlines = [IssuerMappingInline]
 
     def get_queryset(self, request):
@@ -723,3 +818,115 @@ class AdminUserAdmin(OverallAdminOnly):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         form.instance.assigned_issuers.set(form.cleaned_data["issuers"])
+
+
+# ---------------------------------------------------------------------------
+# 掲載情報（お知らせ・固定ページ・トップページ・ダッシュボードの案内）
+# ---------------------------------------------------------------------------
+
+
+class PostForm(forms.ModelForm):
+    class Meta:
+        model = models.Post
+        fields = ["issuer", "title", "slug", "published_on", "is_draft", "body"]
+        widgets = {"body": forms.Textarea(attrs={"rows": 24, "cols": 100})}
+
+
+@admin.register(models.Post)
+class PostAdmin(IssuerScoped):
+    """全体管理者はすべてのお知らせを、機関管理者は担当機関のお知らせだけを扱う。全体向け（機関が空）は全体管理者だけ。"""
+
+    form = PostForm
+    list_display = ["title", "issuer_or_all", "published_on", "is_draft", "updated_at"]
+    list_filter = ["is_draft", "issuer"]
+    search_fields = ["title", "slug", "body"]
+    date_hierarchy = "published_on"
+
+    @admin.display(description="対象", ordering="issuer__name")
+    def issuer_or_all(self, obj):
+        return obj.issuer or "全体"
+
+    def get_list_filter(self, request):
+        return self.list_filter if is_overall_admin(request.user) else ["is_draft"]
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "issuer" and not is_overall_admin(request.user):
+            kwargs["queryset"] = models.Issuer.objects.filter(admins=request.user)
+            kwargs["required"] = True
+            kwargs["empty_label"] = None
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_add_permission(self, request):
+        return self.has_module_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self.has_view_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self.has_view_permission(request, obj)
+
+
+class SitePageForm(forms.ModelForm):
+    class Meta:
+        model = models.SitePage
+        fields = ["kind", "title", "slug", "body", "url", "in_menu", "sort_key"]
+        widgets = {"body": forms.Textarea(attrs={"rows": 24, "cols": 100})}
+
+
+@admin.register(models.SitePage)
+class SitePageAdmin(OverallAdminOnly):
+    form = SitePageForm
+    list_display = ["title", "kind", "address", "in_menu", "sort_key", "updated_at"]
+    list_editable = ["in_menu", "sort_key"]
+    list_filter = ["kind", "in_menu"]
+    search_fields = ["title", "slug", "url", "body"]
+
+    @admin.display(description="URL")
+    def address(self, obj):
+        return f"/{obj.slug}" if obj.kind == obj.Kind.PAGE else obj.url
+
+
+class TopButtonInline(admin.TabularInline):
+    model = models.TopButton
+    fields = ["label", "url", "sort_key"]
+    extra = 0
+    verbose_name_plural = "ボタン（「研修コースを探す」の下に、表示順の小さい順に並ぶ）"
+
+
+class BannerInline(admin.TabularInline):
+    model = models.Banner
+    fields = ["image", "preview", "alt", "url", "sort_key"]
+    readonly_fields = ["preview"]
+    extra = 0
+    verbose_name_plural = "バナー（文章の下に、表示順の小さい順に並ぶ）"
+
+    @admin.display(description="今の画像")
+    def preview(self, obj):
+        return image_tag(obj.image, 120)
+
+
+@admin.register(models.TopPage)
+class TopPageAdmin(OverallAdminOnly):
+    fields = ["body"]
+    inlines = [TopButtonInline, BannerInline]
+    formfield_overrides = {django_models.TextField: {"widget": forms.Textarea(attrs={"rows": 12, "cols": 100})}}
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        # 1件だけなので、一覧を出さずに編集の画面を開く
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        return redirect("admin:chiloportal_toppage_change", models.TopPage.load().pk)
+
+
+@admin.register(models.DashboardSection)
+class DashboardSectionAdmin(OverallAdminOnly):
+    list_display = ["heading", "sort_key"]
+    list_editable = ["sort_key"]
+    fields = ["heading", "body", "sort_key"]
+    formfield_overrides = {django_models.TextField: {"widget": forms.Textarea(attrs={"rows": 10, "cols": 100})}}
