@@ -37,6 +37,11 @@ urlpatterns = [
     path("consumer/list/", ConsumerList.as_view(), name="consumer-list"),
     path("issuer/list/", IssuerList.as_view(), name="issuer-list"),
     path("admin/status/", AdminStatus.as_view(), name="admin-status"),
+    path("site/", SiteDetail.as_view(), name="site-detail"),
+    path("posts/", PostDetail.as_view(), name="post-detail"),
+    path("posts/list/", PostList.as_view(), name="post-list"),
+    path("pages/", PageDetail.as_view(), name="page-detail"),
+    path("pages/list/", PageList.as_view(), name="page-list"),
     path("stage/field/list/", StageFieldList.as_view(), name="stage-field-list"),
     path(
         "portalCategory/list/", PortalCategoryList.as_view(), name="portalCategory-list"
