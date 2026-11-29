@@ -7,10 +7,11 @@
 # 取り込み直しで更新するのは Moodle から来る項目だけ。表示用画像・カテゴリ・ラベル・公開状態など、ポータルで
 # 設定した項目は上書きしない（update_wisdom_badge）。
 #
+import csv
 import logging
 import os
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 from django.db import transaction
@@ -24,15 +25,44 @@ from .utils import *
 logger = logging.getLogger(__name__)
 
 
+# Moodle への通信の上限（つなぐまでの秒数、応答を待つ秒数）と、受け取る大きさ・リダイレクトの回数の上限
+REQUEST_TIMEOUT = (10, 30)
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+MAX_REDIRECTS = 3
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_host(url):
+    """URL のホストとポートを、比べられる形（小文字・末尾のドットなし・IDN は punycode・ポート付き）にする。"""
+    try:
+        parsed = urlparse(url or "")
+        host = parsed.hostname
+        port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
+    except ValueError:
+        return ""
+    if not host or port is None:
+        return ""
+    try:
+        host = host.rstrip(".").encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return ""
+    return f"{host}:{port}"
+
+
 class BadgeImporter:
-    """Moodle のバッジを1つ取り込む。"""
+    """Moodle のバッジを1つ取り込む。
+
+    source_host を決めると、バッジの JSON・スタンプ・画像・リダイレクト先のどれも、そのホスト（取り込み元の Moodle）
+    からしか取ってこない（ほかのホストや内側のサーバーに接続させないため）。
+    """
 
     wisdom_badge_id = 0
     judge_badge = os.getenv("JUDGE_BADGE", JudgeBadge.ALIGNMENTS.name.lower())
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, source_host=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.messages = []
+        self.source_host = source_host
 
     def report(self, message):
         """取り込みの記録に残すメッセージ（コマンドでは画面にも出す）。"""
@@ -99,8 +129,24 @@ class BadgeImporter:
     def request_get(self, url):
         logger.debug("--- request ---")
         logger.debug("url: " + url)
+        # リダイレクトは自分でたどり、行き先のホストも毎回確かめる
+        for _ in range(MAX_REDIRECTS + 1):
+            self.check_source_host(url)
+            response = self.request_get_once(url)
+            if not response.is_redirect:
+                return response
+            url = urljoin(url, response.headers.get("Location", ""))
+        raise AppException("APIへのリクエストでエラーが発生しました。", "リダイレクトが多すぎます")
+
+    def check_source_host(self, url):
+        if self.source_host is not None and normalize_host(url) != self.source_host:
+            raise AppException(
+                "APIへのリクエストでエラーが発生しました。", f"取り込み元の Moodle と違うホストには接続しません：{url}"
+            )
+
+    def request_get_once(self, url):
         try:
-            return requests.get(url)
+            response = requests.get(url, allow_redirects=False, timeout=REQUEST_TIMEOUT)
         except requests.exceptions.SSLError as e:
             # 証明書の確かめは外さない（なりすましたサーバーから取り込まないため）
             logger.error(str(e))
@@ -111,6 +157,10 @@ class BadgeImporter:
         except requests.exceptions.RequestException as e:
             logger.error(str(e))
             raise AppException("APIへのリクエストでエラーが発生しました。", f"接続できませんでした：{e.__class__.__name__}")
+        length = response.headers.get("Content-Length")
+        if (length and length.isdigit() and int(length) > MAX_RESPONSE_BYTES) or len(response.content) > MAX_RESPONSE_BYTES:
+            raise AppException("APIへのリクエストでエラーが発生しました。", "応答が大きすぎます")
+        return response
 
     def get_badge_data(self, json):
         id = json.get("id")
@@ -379,16 +429,29 @@ def snapshot(badge):
     )
 
 
-def import_url(url, portal_category=None):
-    """バッジの JSON の URL から、バッジを1つ取り込む。取り込めないときは AppException。"""
-    importer = BadgeImporter()
+def import_url(url, portal_category=None, user=None):
+    """バッジの JSON の URL から、バッジを1つ取り込む。取り込めないときは AppException。
+
+    user が機関管理者なら、担当機関のバッジ（と、まだ登録されていないバッジ）しか更新しない。
+    """
+    source_host = normalize_host(url)
+    if not source_host:
+        raise AppException("http:// または https:// から始まる URL ではありません。")
+    importer = BadgeImporter(source_host=source_host)
     json = importer.request_get_json(url)
+    badge_class_id = json.get("id")
+    # バッジの ID（badge_class_id）は、取り込み元の Moodle のものに限る（ほかの Moodle のバッジを名乗らせない）
+    if not isinstance(badge_class_id, str) or normalize_host(badge_class_id) != source_host:
+        raise AppException("取り込めません。", "バッジの ID が、取り込み元の Moodle のものではありません")
     badge_class = importer.judge_wisdom_badge(json.get("alignments"), json.get("version"))
     if badge_class == BadgeType.NONE:
         raise AppException("バッジ種別が判断できません。")
     if badge_class == BadgeType.KNOWLEDGE:
         raise AppException("スタンプのため取り込めません。バッジの URL を指定してください。")
-    existing = WisdomBadges.objects.filter(badge_class_id=json.get("id")).first()
+    existing = WisdomBadges.objects.filter(badge_class_id=badge_class_id).first()
+    if existing is not None and user is not None and not user.is_superuser:
+        if not existing.issuer_id or not existing.issuer.admins.filter(pk=user.pk).exists():
+            raise AppException("担当機関のバッジではないので、取り込み直せません。")
     if existing is not None and existing.import_excluded:
         return Outcome(ImportItem.Result.EXCLUDED, existing)
     before = snapshot(existing) if existing is not None else None
@@ -407,7 +470,7 @@ def import_url(url, portal_category=None):
 
 
 def allowed_hosts(user):
-    """その人が取り込める Moodle のホスト。全体管理者は制限なし（None）。"""
+    """その人が取り込める Moodle のホスト（normalize_host の形）。全体管理者は制限なし（None）。"""
     if user.is_superuser:
         return None
     moodles = Moodle.objects.filter(issuers__admins=user).distinct()
@@ -417,9 +480,10 @@ def allowed_hosts(user):
 def check_url(url, hosts):
     """取り込める URL か確かめる。取り込めなければ理由を返す（取り込めるなら空）。"""
     parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    host = normalize_host(url)
+    if parsed.scheme not in ("http", "https") or not host:
         return "http:// または https:// から始まる URL ではありません。"
-    if hosts is not None and parsed.hostname.lower() not in hosts:
+    if hosts is not None and host not in hosts:
         return "担当機関に割り当てられた Moodle のバッジではありません。"
     return ""
 
@@ -427,22 +491,20 @@ def check_url(url, hosts):
 def parse_csv(text):
     """CSV（1行ごとに「URL,カテゴリID」。カテゴリは省略できる）を読む。(行番号, URL, カテゴリID) のリスト。"""
     rows = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith("#"):
+    for number, fields in enumerate(csv.reader(text.splitlines()), start=1):
+        fields = [field.strip() for field in fields]
+        if not fields or not fields[0] or fields[0].startswith("#"):
             continue
-        url, _, category = (part.strip() for part in line.partition(","))
-        rows.append((number, url, category))
+        rows.append((number, fields[0], fields[1] if len(fields) > 1 else ""))
     return rows
 
 
-def create_job(kind, user, entries, note="", check_hosts=True):
+def create_job(kind, user, entries, note=""):
     """取り込みの依頼を作る。entries は (URL, カテゴリ, 先に分かったエラー) のリスト。
 
-    check_hosts：機関管理者が、担当機関に割り当てた Moodle のバッジだけを取り込めるか確かめる
-    （登録済みのバッジの取り込み直しでは確かめない）。
+    機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める（取り込み直しも同じ）。
     """
-    hosts = allowed_hosts(user) if check_hosts else None
+    hosts = allowed_hosts(user)
     with transaction.atomic():
         job = ImportJob.objects.create(kind=kind, created_by=user, note=note)
         items = []
@@ -471,7 +533,7 @@ def process_job(job):
     """取り込みの依頼を処理する（取り込みのコンテナから呼ぶ）。1件ずつ取り込み、失敗しても次に進む。"""
     for item in job.items.filter(result=ImportItem.Result.PENDING).order_by("pk"):
         try:
-            outcome = import_url(item.url, item.portal_category)
+            outcome = import_url(item.url, item.portal_category, job.created_by)
         except AppException as e:
             outcome = Outcome(ImportItem.Result.ERROR, message=e.describe())
         except Exception as e:  # 想定外の失敗でも、ほかのバッジの取り込みは続ける
@@ -482,6 +544,7 @@ def process_job(job):
         item.message = outcome.message
         item.processed_at = timezone.now()
         item.save(update_fields=["result", "wisdom_badge", "message", "processed_at"])
+        ImportJob.objects.filter(pk=job.pk).update(heartbeat_at=timezone.now())
     job.status = ImportJob.Status.DONE
     job.finished_at = timezone.now()
     job.save(update_fields=["status", "finished_at"])

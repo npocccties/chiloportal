@@ -9,8 +9,6 @@
 # ・models.pyのmanaged = True はそのままにしておいてください。（テストで動的にテーブル作成するため）
 # ・外部キーは PROTECT にする。紐づくデータがあるものは削除できず、管理画面に理由が出る。
 #
-from urllib.parse import urlparse
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
@@ -904,7 +902,10 @@ class Moodle(models.Model):
 
     @property
     def host(self):
-        return (urlparse(self.url).hostname or "").lower()
+        """取り込める URL と比べるホスト（小文字・ポート付き。importer.normalize_host と同じ形）。"""
+        from .importer import normalize_host
+
+        return normalize_host(self.url)
 
 
 class ImportJob(models.Model):
@@ -934,6 +935,9 @@ class ImportJob(models.Model):
     )
     created_at = models.DateTimeField("依頼した日時", auto_now_add=True)
     started_at = models.DateTimeField("始めた日時", null=True, blank=True)
+    # 取り込みのコンテナが、この依頼を処理していることを示す時刻（1件ごとに更新する）。
+    # 長く更新されない取り込み中の依頼は、コンテナが止まったものとして待ちに戻す（import_worker）
+    heartbeat_at = models.DateTimeField("最後に進んだ日時", null=True, blank=True)
     finished_at = models.DateTimeField("終えた日時", null=True, blank=True)
     note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名など。")
 

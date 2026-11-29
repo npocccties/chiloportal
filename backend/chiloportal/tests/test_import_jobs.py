@@ -2,6 +2,7 @@
 import io
 import os
 import re
+from datetime import timedelta
 from unittest import mock
 
 import requests
@@ -10,6 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from .. import importer
 from ..models import ImportItem, ImportJob, Issuer, IssuerMapping, Moodle, PortalCategory, WisdomBadges
@@ -21,7 +23,7 @@ STAMP_URL = "https://moodle.example.org/badges/badge_json.php?id=36"
 OTHER_URL = "https://other.example.org/badges/badge_json.php?id=1"
 
 
-def fake_get(url):
+def fake_get(url, **kwargs):
     match = re.fullmatch(r"https://moodle\.example\.org/badges/badge_json\.php\?id=(\d+)", url)
     if match:
         path = os.path.join(FIXTURE_DIR, f"badge_json_{match.group(1)}.json")
@@ -88,10 +90,91 @@ class ImportErrorDetailTest(ImportTestCase):
         job = importer.create_job(ImportJob.Kind.URL, self.overall, [(OTHER_URL, None, "")])
         importer.process_job(job)
         self.assertEqual(job.items.get().message, "JSONが取得できませんでした。（接続できませんでした：ConnectionError）")
-        with mock.patch.object(importer.requests, "get", side_effect=requests.exceptions.SSLError("certificate has expired")):
+        with mock.patch.object(
+            importer.requests, "get", side_effect=requests.exceptions.SSLError("certificate has expired")
+        ):
             job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, None, "")])
             importer.process_job(job)
         self.assertIn("SSL の証明書を確かめられませんでした", job.items.get().message)
+
+
+class ImportSafetyTest(ImportTestCase):
+    """ほかの機関のバッジの上書きや、ほかのホストへの接続をさせない。"""
+
+    def json_response(self, url, **changes):
+        import json
+
+        with open(os.path.join(FIXTURE_DIR, "badge_json_41.json"), "rb") as f:
+            data = json.load(f)
+        data.update(changes)
+        return make_response(url, json.dumps(data).encode(), "application/json")
+
+    def test_badge_id_must_belong_to_source_moodle(self):
+        # 取り込み元とは別の Moodle のバッジの ID を名乗る JSON は取り込まない
+        response = self.json_response(BADGE_URL, id="https://other.example.org/badges/badge_json.php?id=41")
+        with mock.patch.object(importer.requests, "get", return_value=response):
+            with self.assertRaises(importer.AppException) as e:
+                importer.import_url(BADGE_URL)
+        self.assertIn("取り込み元の Moodle のものではありません", e.exception.describe())
+
+    def test_issuer_admin_cannot_update_other_issuers_badge(self):
+        badge = importer.import_url(BADGE_URL, self.category).badge
+        other = Issuer.objects.create(name="B大学")
+        WisdomBadges.objects.filter(pk=badge.pk).update(issuer=other, name="B大学のバッジ")
+        job = importer.create_job(ImportJob.Kind.REIMPORT, self.issuer_admin, [(badge.badge_class_id, None, "")])
+        importer.process_job(job)
+        self.assertEqual(job.items.get().result, ImportItem.Result.ERROR)
+        self.assertIn("担当機関のバッジではない", job.items.get().message)
+        self.assertEqual(WisdomBadges.objects.get(pk=badge.pk).name, "B大学のバッジ")
+        # 全体管理者は取り込み直せる
+        job = importer.create_job(ImportJob.Kind.REIMPORT, self.overall, [(badge.badge_class_id, None, "")])
+        importer.process_job(job)
+        self.assertEqual(job.items.get().result, ImportItem.Result.UPDATED)
+
+    def test_reimport_checks_assigned_moodles_for_issuer_admin(self):
+        job = importer.create_job(ImportJob.Kind.REIMPORT, self.other_admin, [(BADGE_URL, None, "")])
+        self.assertEqual(job.items.get().result, ImportItem.Result.ERROR)
+
+    def test_redirect_and_stamp_urls_must_stay_on_source_host(self):
+        redirect = make_response(BADGE_URL, b"", "text/html")
+        redirect.status_code = 302
+        redirect.headers["Location"] = "http://169.254.169.254/latest/meta-data/"
+        with mock.patch.object(importer.requests, "get", return_value=redirect) as get:
+            with self.assertRaises(importer.AppException) as e:
+                importer.import_url(BADGE_URL)
+        self.assertIn("違うホストには接続しません", e.exception.describe())
+        get.assert_called_once()
+        # バッジの JSON にある、ほかのホストのスタンプの URL も取りに行かない
+        response = self.json_response(
+            BADGE_URL,
+            alignments=[
+                {"targetUrl": "https://moodle.example.org/course/view.php?id=52", "targetName": "コース"},
+                {"targetUrl": "https://other.example.org/badges/badge_json.php?id=36", "targetName": "スタンプ"},
+            ],
+        )
+        with mock.patch.object(
+            importer.requests, "get", side_effect=lambda url, **kwargs: response if url == BADGE_URL else fake_get(url)
+        ) as get:
+            with self.assertRaises(importer.AppException) as e:
+                importer.import_url(BADGE_URL)
+        self.assertIn("違うホストには接続しません", e.exception.describe())
+        self.assertNotIn("other.example.org", " ".join(call.args[0] for call in get.call_args_list))
+        # 途中で止まったバッジは、登録しない（1件の取り込みは丸ごと取り消す）
+        self.assertFalse(WisdomBadges.objects.exists())
+
+    def test_requests_use_timeout_and_no_automatic_redirects(self):
+        with mock.patch.object(importer.requests, "get", side_effect=fake_get) as get:
+            importer.import_url(BADGE_URL)
+        for call in get.call_args_list:
+            self.assertEqual(call.kwargs, {"allow_redirects": False, "timeout": importer.REQUEST_TIMEOUT})
+
+    def test_host_comparison_includes_port_and_normalizes(self):
+        self.assertEqual(importer.normalize_host("https://LMS.Example.org./x"), "lms.example.org:443")
+        self.assertEqual(importer.normalize_host("https://lms.example.org:8443/x"), "lms.example.org:8443")
+        hosts = importer.allowed_hosts(self.issuer_admin)
+        self.assertEqual(importer.check_url("https://moodle.example.org:8443/badges/badge_json.php?id=41", hosts),
+                         "担当機関に割り当てられた Moodle のバッジではありません。")
+        self.assertEqual(importer.check_url("https://MOODLE.example.org/badges/badge_json.php?id=41", hosts), "")
 
 
 class CreateJobTest(ImportTestCase):
@@ -111,8 +194,11 @@ class CreateJobTest(ImportTestCase):
         self.assertEqual(job.items.get().result, ImportItem.Result.PENDING)
 
     def test_parse_csv(self):
-        text = "# コメント\nhttps://a.example.org/1,3\n\n https://a.example.org/2 \n"
-        self.assertEqual(importer.parse_csv(text), [(2, "https://a.example.org/1", "3"), (4, "https://a.example.org/2", "")])
+        text = '# コメント\nhttps://a.example.org/1,3\n\n https://a.example.org/2 \n"https://a.example.org/3?x=1,2",4\n'
+        self.assertEqual(
+            importer.parse_csv(text),
+            [(2, "https://a.example.org/1", "3"), (4, "https://a.example.org/2", ""), (5, "https://a.example.org/3?x=1,2", "4")],
+        )
 
 
 class WorkerTest(ImportTestCase):
@@ -129,12 +215,24 @@ class WorkerTest(ImportTestCase):
         self.assertIsNotNone(job.items.get(result=ImportItem.Result.CREATED).wisdom_badge)
 
     def test_worker_resumes_interrupted_job(self):
+        # 15 分以上進んでいない取り込み中の依頼は、止まったものとして続きから処理する
         job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, None, "")])
-        ImportJob.objects.filter(pk=job.pk).update(status=ImportJob.Status.RUNNING)
+        old = timezone.now() - timedelta(minutes=30)
+        ImportJob.objects.filter(pk=job.pk).update(status=ImportJob.Status.RUNNING, started_at=old, heartbeat_at=old)
         call_command("import_worker", "--once", stdout=io.StringIO())
         job.refresh_from_db()
         self.assertEqual(job.status, ImportJob.Status.DONE)
         self.assertEqual(job.items.get().result, ImportItem.Result.CREATED)
+
+    def test_worker_leaves_job_running_elsewhere(self):
+        # ほかのコンテナが今処理している依頼（最近進んでいるもの）は取らない
+        job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, None, "")])
+        now = timezone.now()
+        ImportJob.objects.filter(pk=job.pk).update(status=ImportJob.Status.RUNNING, started_at=now, heartbeat_at=now)
+        call_command("import_worker", "--once", stdout=io.StringIO())
+        job.refresh_from_db()
+        self.assertEqual(job.status, ImportJob.Status.RUNNING)
+        self.assertEqual(job.items.get().result, ImportItem.Result.PENDING)
 
 
 @shibboleth_settings

@@ -5,11 +5,12 @@
 #   python manage.py import_worker --once   # 待っている依頼を1回だけ処理して終える
 #
 import logging
-import socket
 import time
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from ...importer import process_job
@@ -19,8 +20,24 @@ logger = logging.getLogger(__name__)
 
 # 依頼がないときに、次に見に行くまでの秒数
 IDLE_SECONDS = 3
-# Moodle からバッジや画像を取ってくるときに、待つ秒数の上限
-REQUEST_TIMEOUT_SECONDS = 30
+# 取り込み中のまま、この時間進んでいない依頼は、コンテナが止まったものとして待ちに戻す。
+# 1件の取り込み（バッジ・スタンプ・画像の取得。1回の通信は importer.REQUEST_TIMEOUT で打ち切る）より十分長くする
+STALE_AFTER = timedelta(minutes=15)
+
+
+def resume_stale_jobs():
+    """止まったコンテナが残した「取り込み中」の依頼を待ちに戻す（取り込み済みの行はそのまま、残りから続ける）。
+
+    ほかのコンテナが今処理している依頼（最近進んでいるもの）は戻さない。
+    """
+    threshold = timezone.now() - STALE_AFTER
+    stale = ImportJob.objects.filter(status=ImportJob.Status.RUNNING).filter(
+        Q(heartbeat_at__lt=threshold) | Q(heartbeat_at__isnull=True, started_at__lt=threshold)
+        | Q(heartbeat_at__isnull=True, started_at__isnull=True)
+    )
+    resumed = stale.update(status=ImportJob.Status.QUEUED)
+    if resumed:
+        logger.info(f"Resumed {resumed} import job(s)")
 
 
 def take_job():
@@ -35,8 +52,8 @@ def take_job():
         if job is None:
             return None
         job.status = ImportJob.Status.RUNNING
-        job.started_at = timezone.now()
-        job.save(update_fields=["status", "started_at"])
+        job.started_at = job.heartbeat_at = timezone.now()
+        job.save(update_fields=["status", "started_at", "heartbeat_at"])
         return job
 
 
@@ -47,13 +64,8 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true", help="待っている依頼を処理したら終える")
 
     def handle(self, *args, **options):
-        # requests の通信が止まったままにならないよう、待つ時間の上限を決める
-        socket.setdefaulttimeout(REQUEST_TIMEOUT_SECONDS)
-        # 前に止まったときに取り込み中だった依頼は、残りを最初から続ける（取り込み済みの行はそのまま）
-        resumed = ImportJob.objects.filter(status=ImportJob.Status.RUNNING).update(status=ImportJob.Status.QUEUED)
-        if resumed:
-            logger.info(f"Resumed {resumed} import job(s)")
         while True:
+            resume_stale_jobs()
             job = take_job()
             if job is not None:
                 logger.info(f"Import job {job.pk} start")

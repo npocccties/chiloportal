@@ -12,7 +12,7 @@ import requests  # noqa: F401  テストで requests.get を差し替えるた�
 from django.core.management.base import BaseCommand
 
 from ...exceptions import AppException
-from ...importer import BadgeImporter
+from ...importer import BadgeImporter, normalize_host
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ class Command(BadgeImporter, BaseCommand):
 
     def handle(self, *args, **options):
         logger.debug("------- Import start -------")
+        # 指定した URL の Moodle からだけ取ってくる（スタンプ・画像・リダイレクト先も）
+        self.source_host = normalize_host(options["url"]) or None
         try:
             json = self.request_get_json(options["url"])
             self.do_import(json, options["pcid"])

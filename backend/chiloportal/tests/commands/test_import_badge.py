@@ -57,7 +57,7 @@ class ImportBadgeCommandTests(TestCase):
     def tearDown(self):
         self.assertEqual(self.unexpected_urls, [], "想定外の URL にアクセスしました")
 
-    def fake_requests_get(self, url):
+    def fake_requests_get(self, url, **kwargs):
         if url == self.ng_url:
             raise requests.exceptions.ConnectionError(
                 f"Name or service not known: {url}"

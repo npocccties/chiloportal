@@ -286,8 +286,6 @@ class WisdomBadgesAdmin(IssuerScoped):
             models.ImportJob.Kind.REIMPORT,
             request.user,
             [(badge.badge_class_id, None, "") for badge in badges],
-            # 登録済みのバッジの URL なので、Moodle の割り当ては確かめない
-            check_hosts=False,
         )
         url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
         self.message_user(
@@ -1044,6 +1042,8 @@ class ImportJobAddForm(forms.ModelForm):
             self.entries = [(url, data.get("portal_category"), "")]
             self.kind, self.note = models.ImportJob.Kind.URL, ""
             return data
+        if csv_file.size > 1024 * 1024:
+            raise forms.ValidationError("CSV は 1MB までにしてください。")
         try:
             text = csv_file.read().decode("utf-8-sig")
         except UnicodeDecodeError:
@@ -1097,9 +1097,9 @@ def result_counts(job):
         job.items.values("result").annotate(count=Count("pk")).order_by()
     )
     labels = dict(models.ImportItem.Result.choices)
-    order = list(labels)
-    parts = sorted(counts, key=lambda c: order.index(c["result"]))
-    return "・".join(f"{labels[c['result']]} {c['count']}" for c in parts) or "－"
+    order = {value: index for index, value in enumerate(labels)}
+    parts = sorted(counts, key=lambda c: order.get(c["result"], len(order)))
+    return "・".join(f"{labels.get(c['result'], c['result'])} {c['count']}" for c in parts) or "－"
 
 
 @admin.register(models.ImportJob)
@@ -1153,12 +1153,14 @@ class ImportJobAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         from .importer import create_job
 
+        # 依頼と1件ごとの行は create_job がまとめて作る。管理画面の履歴と、結果の画面に移るために、作った依頼を obj に写す
         job = create_job(form.kind, request.user, form.entries, note=form.note)
         obj.pk = job.pk
         obj.created_at = job.created_at
         obj.kind = job.kind
 
     def save_related(self, request, form, formsets, change):
+        # 結果の行（ImportItem）は create_job で作ったので、ここでは何もしない
         pass
 
     def response_add(self, request, obj, post_url_continue=None):
