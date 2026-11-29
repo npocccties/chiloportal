@@ -7,6 +7,7 @@ django-cors-headers==4.9.0
 django-ipware==8.0.0
 PyJWT[crypto]==2.15.1
 defusedxml==0.7.1
+PyYAML==6.0.4
 gunicorn==27.0.1
 psycopg2-binary==2.9.13
 requests==2.34.2

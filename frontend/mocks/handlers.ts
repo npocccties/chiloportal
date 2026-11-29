@@ -12,6 +12,10 @@ import {
   consumerGoal,
   consumerBadge,
   paginatedWisdomBadges,
+  site,
+  post,
+  postSummary,
+  page,
 } from "./faker";
 
 export const handlers = [
@@ -69,5 +73,20 @@ export const handlers = [
   http.get(client.consumer.badges.list.$path(), () =>
     HttpResponse.json([...Array(3)].map(consumerBadge)),
   ),
+  http.get(client.site.$path(), () => HttpResponse.json(site())),
+  http.get(client.posts.list.$path(), () =>
+    HttpResponse.json([...Array(5)].map(postSummary)),
+  ),
+  http.get(client.posts.$path(), ({ request }) => {
+    const slug = new URL(request.url).searchParams.get("slug") ?? "";
+    return HttpResponse.json({ ...post(), slug });
+  }),
+  http.get(client.pages.list.$path(), () =>
+    HttpResponse.json([...Array(3)].map(page)),
+  ),
+  http.get(client.pages.$path(), ({ request }) => {
+    const slug = new URL(request.url).searchParams.get("slug") ?? "";
+    return HttpResponse.json({ ...page(), slug });
+  }),
   http.get(chilowalletClient.badge.status.list.$path(), () => passthrough()),
 ];

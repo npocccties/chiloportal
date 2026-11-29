@@ -2,13 +2,14 @@ import clsx from "clsx";
 import Link from "next/link";
 import Image from "next/image";
 import { pagesPath } from "lib/$path";
-import contents from "lib/contents";
+import { useMenu, menuHref, isExternal } from "lib/site";
 
 type Props = {
   className?: string;
 };
 
 function Footer({ className }: Props) {
+  const menu = useMenu();
   return (
     <footer
       className={clsx("bg-black mt-4 lg:pb-10 pt-12 pb-32 md:py-8", className)}
@@ -23,13 +24,14 @@ function Footer({ className }: Props) {
           />
         </Link>
         <ul className="text-white text-xs flex items-center flex-wrap gap-4">
-          {contents.map((content) => (
-            <li key={content.slug}>
+          {menu.map((item, index) => (
+            <li key={index}>
               <Link
-                href={pagesPath._slug(content.slug).$url()}
+                href={menuHref(item)}
+                target={isExternal(item) ? "_blank" : undefined}
                 className="hover:underline"
               >
-                {content.title}
+                {item.title}
               </Link>
             </li>
           ))}

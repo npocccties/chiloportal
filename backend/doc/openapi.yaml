@@ -12,6 +12,12 @@ tags:
     description: コンシューマ情報一覧
   - name: issuer list
     description: 発行機関一覧
+  - name: site
+    description: メニュー・フッター、トップページの欄、ダッシュボードの案内
+  - name: posts
+    description: お知らせ
+  - name: pages
+    description: 固定ページ
   - name: stage field list
     description: 成長段階に関連する指標項目一覧
   - name: portal category list
@@ -89,6 +95,114 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Issuer'
+  /site:
+    get:
+      tags:
+        - site
+      description: すべてのページに出すメニュー・フッターと、トップページの欄（ボタン・文章・バナー）、ダッシュボード右側の案内を返却します
+      operationId: findSite
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+  /posts/list:
+    get:
+      tags:
+        - posts
+      description: 公開中のお知らせを公開日の新しい順で返却します（本文は含みません）。issuer_id がなければ全体向けのお知らせです。下書きは返しません
+      operationId: findPostList
+      parameters:
+        - name: issuer_id
+          in: query
+          description: issuer id
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PostSummary'
+        '400':
+          description: Invalid parameters supplied
+  /posts:
+    get:
+      tags:
+        - posts
+      description: 指定されたお知らせを返却します。issuer_id がなければ全体向けのお知らせです。下書き・見つからないときは 404 を返します
+      operationId: findPost
+      parameters:
+        - name: slug
+          in: query
+          description: URL の文字列
+          required: true
+          schema:
+            type: string
+        - name: issuer_id
+          in: query
+          description: issuer id
+          required: false
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          description: Invalid parameters supplied
+        '404':
+          description: Post not found
+  /pages/list:
+    get:
+      tags:
+        - pages
+      description: 固定ページを表示順で返却します（外部リンクと本文は含みません）
+      operationId: findPageList
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PageSummary'
+  /pages:
+    get:
+      tags:
+        - pages
+      description: 指定された固定ページを返却します。見つからないときは 404 を返します
+      operationId: findPage
+      parameters:
+        - name: slug
+          in: query
+          description: URL の文字列
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '400':
+          description: Invalid parameters supplied
+        '404':
+          description: Page not found
   /stage/field/list:
     get:
       tags:
@@ -604,12 +718,177 @@ components:
         email:
           type: string
           example: issuer101@example.com
+        logo:
+          type: string
+          nullable: true
+          description: ポータルで設定したロゴのパス（例：/media/issuers/xxx.svg）。なければ null
+        background_image:
+          type: string
+          nullable: true
+          description: ポータルで設定した機関ページの背景画像のパス。なければ null
+        learning_contents:
+          type: array
+          description: 機関ページの学習コンテンツ（表示順）
+          items:
+            $ref: '#/components/schemas/LearningContent'
       additionalProperties: false
       required:
         - issuer_id
         - name
         - url
         - email
+    LearningContent:
+      type: object
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          description: URL、またはポータルの中の / から始まるパス
+        description:
+          type: string
+      required:
+        - name
+        - url
+        - description
+    PostSummary:
+      type: object
+      properties:
+        issuer_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: お知らせを出した機関。全体向けなら null
+        title:
+          type: string
+        slug:
+          type: string
+          example: 20260401-01
+        published_on:
+          type: string
+          format: date
+          example: '2026-04-01'
+      required:
+        - issuer_id
+        - title
+        - slug
+        - published_on
+    Post:
+      allOf:
+        - $ref: '#/components/schemas/PostSummary'
+        - type: object
+          properties:
+            body:
+              type: string
+              description: 本文（Markdown）
+          required:
+            - body
+    PageSummary:
+      type: object
+      properties:
+        title:
+          type: string
+        slug:
+          type: string
+          example: about_site
+      required:
+        - title
+        - slug
+    Page:
+      allOf:
+        - $ref: '#/components/schemas/PageSummary'
+        - type: object
+          properties:
+            body:
+              type: string
+              description: 本文（Markdown）
+          required:
+            - body
+    MenuItem:
+      type: object
+      description: メニュー・フッターの項目。固定ページなら slug、外部リンクなら url（URL、またはポータルの中の / から始まるパス）が入る
+      properties:
+        title:
+          type: string
+        slug:
+          type: string
+          nullable: true
+        url:
+          type: string
+          nullable: true
+      required:
+        - title
+        - slug
+        - url
+    TopButton:
+      type: object
+      properties:
+        label:
+          type: string
+        url:
+          type: string
+          description: / から始まるポータルの中のパスか、URL
+      required:
+        - label
+        - url
+    Banner:
+      type: object
+      properties:
+        image:
+          type: string
+          description: 画像のパス（例：/media/banners/xxx.svg）
+        alt:
+          type: string
+        url:
+          type: string
+      required:
+        - image
+        - alt
+        - url
+    DashboardSection:
+      type: object
+      properties:
+        heading:
+          type: string
+        body:
+          type: string
+          description: 本文（Markdown）
+      required:
+        - heading
+        - body
+    Site:
+      type: object
+      properties:
+        menu:
+          type: array
+          items:
+            $ref: '#/components/schemas/MenuItem'
+        top:
+          type: object
+          properties:
+            buttons:
+              type: array
+              items:
+                $ref: '#/components/schemas/TopButton'
+            body:
+              type: string
+              description: トップページの文章（Markdown）
+            banners:
+              type: array
+              items:
+                $ref: '#/components/schemas/Banner'
+          required:
+            - buttons
+            - body
+            - banners
+        dashboard:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardSection'
+      required:
+        - menu
+        - top
+        - dashboard
     FieldDetail:
       type: object
       properties:
@@ -815,6 +1094,10 @@ components:
         issuer_email:
           type: string
           example: digitalbadge101 issuer_email
+        issuer_logo:
+          type: string
+          nullable: true
+          description: バッジ発行機関のロゴのパス（ポータルで設定したもの。例：/media/issuers/xxx.svg）。なければ null
         portal_category_id:
           type: integer
           format: int64
@@ -926,6 +1209,10 @@ components:
         issuer_email:
           type: string
           example: digitalbadge101 issuer_email
+        issuer_logo:
+          type: string
+          nullable: true
+          description: バッジ発行機関のロゴのパス（ポータルで設定したもの。例：/media/issuers/xxx.svg）。なければ null
         digital_badge_class_id:
           type: string
           example: digitalbadge_classID

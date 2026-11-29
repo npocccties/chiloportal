@@ -2,12 +2,12 @@ import { GetStaticPropsResult } from "next";
 import Error from "next/error";
 import Head from "next/head";
 import { MDXRemoteSerializeResult } from "next-mdx-remote";
-import { serialize } from "next-mdx-remote/serialize";
-import remarkGfm from "remark-gfm";
 import Template from "templates/Top";
 import title from "lib/title";
-import { readMarkdowns } from "lib/markdown";
-import rehypeImageSize from "lib/rehype-image-size";
+import { renderMarkdown } from "lib/markdown";
+import { getSite, staticError, withStaticLayoutProps } from "lib/site";
+import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
+import { Site } from "api/@types";
 
 type ErrorProps = {
   title: string;
@@ -15,28 +15,28 @@ type ErrorProps = {
 };
 
 export type Props = {
+  buttons: Site["top"]["buttons"];
   source: MDXRemoteSerializeResult | null;
+  banners: Site["top"]["banners"];
 };
 
-export async function getStaticProps(): Promise<
-  GetStaticPropsResult<ErrorProps | Props>
-> {
-  const customs = await readMarkdowns({ type: "custom", sort: false });
-  if (customs instanceof globalThis.Error) {
-    return { props: { title: customs.message, statusCode: 500 } };
-  }
-  const [custom] = customs;
-  if (!custom) {
-    return { props: { source: null } };
-  }
-  const source = await serialize(custom.value.toString(), {
-    mdxOptions: {
-      rehypePlugins: [rehypeImageSize],
-      remarkPlugins: [remarkGfm],
-    },
-  });
-  return { props: { source } };
-}
+export const getStaticProps = withStaticLayoutProps(
+  async (): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
+    try {
+      const { top } = await getSite();
+      return {
+        props: {
+          buttons: top.buttons,
+          source: top.body.trim() ? await renderMarkdown(top.body) : null,
+          banners: top.banners,
+        },
+        revalidate: REVALIDATE_INTERVAL_SECONDS,
+      };
+    } catch (e) {
+      return staticError(e);
+    }
+  },
+);
 
 export default function Page(props: ErrorProps | Props) {
   if ("statusCode" in props) return <Error {...props} />;

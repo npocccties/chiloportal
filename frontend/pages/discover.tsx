@@ -20,6 +20,7 @@ import {
 import parsePageQuery from "lib/parse-page-query";
 import { Sort, parseSortQuery } from "lib/sort";
 import { NEXT_PUBLIC_API_MOCKING } from "lib/env";
+import { withLayoutProps } from "lib/site";
 
 type AllBadgesQuery = {
   by?: "all";
@@ -95,7 +96,7 @@ export type Props = (
 ) &
   Nav;
 
-export async function getServerSideProps({
+export const getServerSideProps = withLayoutProps(async function ({
   query,
 }: Context): Promise<GetServerSidePropsResult<ErrorProps | Props>> {
   try {
@@ -243,7 +244,7 @@ export async function getServerSideProps({
   } catch (e) {
     return { props: await getErrorProps(e) };
   }
-}
+});
 
 export default function Page(props: ErrorProps | Props) {
   if ("statusCode" in props) return <Error {...props} />;

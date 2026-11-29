@@ -1,10 +1,10 @@
 import clsx from "clsx";
 import Link, { LinkProps } from "next/link";
-import { Post } from "schemas";
+import { PostSummary } from "api/@types";
 
 type Props = LinkProps & {
   className?: string;
-  post: Post;
+  post: PostSummary;
 };
 
 export default function PostLink({ className, post, ...props }: Props) {
@@ -18,7 +18,7 @@ export default function PostLink({ className, post, ...props }: Props) {
     >
       <span>{post.title}</span>
       <span className="shrink-0 p-2 text-xs text-primary-950 bg-gray-100 rounded-sm">
-        {post.datePublished}
+        {post.published_on}
       </span>
     </Link>
   );

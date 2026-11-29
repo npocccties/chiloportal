@@ -43,6 +43,53 @@ def to_issuer(issuer):
         "name": issuer.name,
         "url": issuer.url,
         "email": issuer.email,
+        # ポータルで設定する機関ページの画像（なければ null）と学習コンテンツ
+        "logo": file_url(issuer.logo),
+        "background_image": file_url(issuer.background_image),
+        "learning_contents": [
+            {"name": content.name, "url": content.url, "description": content.description}
+            for content in issuer.learning_contents.all()
+        ],
+    }
+
+
+def file_url(field):
+    """アップロードした画像の URL（/media/...）。なければ None。"""
+    return field.url if field else None
+
+
+def to_post_summary(post):
+    return {
+        "issuer_id": post.issuer_id,
+        "title": post.title,
+        "slug": post.slug,
+        "published_on": post.published_on.isoformat(),
+    }
+
+
+def to_post(post):
+    return {**to_post_summary(post), "body": post.body}
+
+
+def to_site(menu, top, dashboard_sections):
+    """すべてのページに共通の情報（メニュー・フッター）と、トップページ・ダッシュボードの掲載情報。"""
+    return {
+        "menu": [
+            {"title": page.title, "slug": page.slug, "url": None}
+            if page.kind == page.Kind.PAGE
+            else {"title": page.title, "slug": None, "url": page.url}
+            for page in menu
+        ],
+        "top": {
+            "buttons": [{"label": button.label, "url": button.url} for button in top.buttons.all()] if top else [],
+            "body": top.body if top else "",
+            "banners": [
+                {"image": file_url(banner.image), "alt": banner.alt, "url": banner.url} for banner in top.banners.all()
+            ]
+            if top
+            else [],
+        },
+        "dashboard": [{"heading": section.heading, "body": section.body} for section in dashboard_sections],
     }
 
 def to_criteria(criteria):
@@ -130,6 +177,7 @@ def to_wisdom_badge(
         "issuer_name": issuer.name if issuer else None,
         "issuer_url": issuer.url if issuer else None,
         "issuer_email": issuer.email if issuer else None,
+        "issuer_logo": file_url(issuer.logo) if issuer else None,
         "digital_badge_class_id": wisdom_badge.badge_class_id,
         "status": wisdom_badge.status,
         # ポータルで設定する表示用の画像（なければ null。そのときは image を使う）
@@ -176,6 +224,7 @@ def to_knowledge_badge(knowledge_badge):
         "issuer_name": issuer.name if issuer else None,
         "issuer_url": issuer.url if issuer else None,
         "issuer_email": issuer.email if issuer else None,
+        "issuer_logo": file_url(issuer.logo) if issuer else None,
         "digital_badge_class_id": knowledge_badge.badge_class_id,
         "detail": [to_criteria(criteria) for criteria in criterias.all()],
     }

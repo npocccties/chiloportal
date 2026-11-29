@@ -1,10 +1,11 @@
 import clsx from "clsx";
 import Link from "next/link";
-import { Config } from "schemas";
+import { LearningContent } from "api/@types";
+import { isExternalUrl } from "lib/site";
 
 type Props = {
   className?: string;
-  learningContents: Exclude<Config["learningContents"], undefined>;
+  learningContents: LearningContent[];
 };
 
 export default function LearningContents(props: Props) {
@@ -15,7 +16,7 @@ export default function LearningContents(props: Props) {
           <Link
             className="flex flex-col gap-4 border-l-4 border-gray-100 pl-4 text-sm hover:bg-gray-50 py-1 [&>span:first-child]:hover:underline"
             href={learningContent.url}
-            target="_blank"
+            target={isExternalUrl(learningContent.url) ? "_blank" : undefined}
           >
             <span className="text-base font-bold text-gray-700">
               {learningContent.name}

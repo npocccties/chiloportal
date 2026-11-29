@@ -11,11 +11,66 @@
 #
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models, transaction
 from django.utils import timezone
 
 from . import revalidate
-from .images import RandomName, validate_badge_image
+from .images import RandomName, validate_badge_image, validate_logo_image, validate_photo_image
+
+
+def next_sort_key(model):
+    """表示順を空のまま保存したときに入れる、末尾の番号。"""
+    last = model.objects.aggregate(models.Max("sort_key"))["sort_key__max"]
+    return (last or 0) + 1
+
+
+class FileCleanupMixin(models.Model):
+    """アップロードした画像を差し替えた・外した・データを消したときに、前の画像のファイルを消す（保存が確定してから）。
+
+    消したファイルも、それまでの画像のバックアップ（server_media_backup.sh）には残る。
+    """
+
+    cleanup_file_fields = ()
+
+    class Meta:
+        abstract = True
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_files = {name: instance.__dict__.get(name) for name in cls.cleanup_file_fields}
+        return instance
+
+    def _delete_files_later(self, names):
+        for field_name, name in names:
+            storage = getattr(self, field_name).storage
+            transaction.on_commit(lambda storage=storage, name=name: storage.delete(name))
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        loaded = getattr(self, "_loaded_files", {})
+        replaced = []
+        for field_name in self.cleanup_file_fields:
+            old = str(loaded.get(field_name) or "")
+            if old and old != getattr(self, field_name).name:
+                replaced.append((field_name, old))
+        self._delete_files_later(replaced)
+        self._loaded_files = {name: getattr(self, name).name for name in self.cleanup_file_fields}
+
+    def delete_files_later(self):
+        """データを消したときに、画像のファイルも消す（signals.py の post_delete から呼ぶ。まとめて消したときも呼ばれる）。"""
+        self._delete_files_later(
+            [(name, getattr(self, name).name) for name in self.cleanup_file_fields if getattr(self, name)]
+        )
+
+
+SORT_KEY_HELP = "小さい順に表示する。空のまま保存すると末尾の番号が入る。"
+
+# お知らせ・固定ページの URL に入る文字列（例：20240613-01、about_site）
+slug_validator = RegexValidator(
+    r"^[A-Za-z0-9][A-Za-z0-9_-]*$", "半角の英数字・ハイフン・アンダースコアで入力してください（先頭は英数字）。"
+)
 
 
 class CategorisedBadges(models.Model):
@@ -132,12 +187,29 @@ class Criteria(models.Model):
         return self.name
 
 
-class Issuer(models.Model):
+class Issuer(FileCleanupMixin, models.Model):
     """バッジ発行機関。ポータルに登録し、専用ページを持つ機関。"""
+
+    cleanup_file_fields = ("logo", "background_image")
 
     name = models.CharField("名前", max_length=256, blank=True, null=True)
     url = models.TextField("URL", blank=True, null=True)
     email = models.TextField("連絡先", blank=True, null=True)
+    # 機関ページに出す画像（ポータルで設定する。なければ代わりの画像を出す）
+    logo = models.FileField(
+        "ロゴ",
+        upload_to=RandomName("issuers"),
+        validators=[validate_logo_image],
+        blank=True,
+        help_text="SVG か PNG（2MB まで）。機関ページの名前の横に出す。",
+    )
+    background_image = models.FileField(
+        "背景画像",
+        upload_to=RandomName("issuers"),
+        validators=[validate_photo_image],
+        blank=True,
+        help_text="JPEG・PNG・SVG（5MB まで）。機関ページの上部に出す。",
+    )
     admins = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,
@@ -154,6 +226,15 @@ class Issuer(models.Model):
 
     def __str__(self):
         return self.name or f"（名前なし #{self.id}）"
+
+
+class IssuerPage(Issuer):
+    """機関ページの掲載情報を編集する画面のための、バッジ発行機関の別名（表は同じ）。"""
+
+    class Meta:
+        proxy = True
+        verbose_name = "機関ページ"
+        verbose_name_plural = "機関ページ"
 
 
 class IssuerMapping(models.Model):
@@ -473,3 +554,313 @@ class WisdomBadges(models.Model):
         self._loaded_status = self.status
         self._loaded_issuer_id = self.issuer_id
         self._loaded_display_image = self.display_image.name
+
+
+# ---------------------------------------------------------------------------
+# 掲載情報（機関ページ・お知らせ・固定ページ・トップの欄・ダッシュボードの案内）
+# どれも保存したら、ポータルの該当するページの作り直しを予約する（signals.py）。
+# ---------------------------------------------------------------------------
+
+
+class LearningContent(models.Model):
+    """機関ページの「学習コンテンツ」（外部の教材などへのリンク）。"""
+
+    issuer = models.ForeignKey(
+        Issuer, models.CASCADE, related_name="learning_contents", verbose_name="バッジ発行機関", db_index=False
+    )
+    name = models.CharField("名前", max_length=256)
+    url = models.CharField(
+        "リンク先",
+        max_length=2048,
+        help_text="URL、またはポータルの中の / から始まるパス（例：/wisdom_badges/1）。ポータルの中は同じタブ、外は新しいタブで開く。",
+    )
+    description = models.TextField("説明", blank=True)
+    sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
+
+    class Meta:
+        managed = True
+        db_table = "learning_content"
+        verbose_name = "学習コンテンツ"
+        verbose_name_plural = "学習コンテンツ"
+        ordering = ["sort_key", "pk"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+        validate_link(self.url, "url")
+
+    def save(self, *args, **kwargs):
+        if self.sort_key is None:
+            self.sort_key = next_sort_key(LearningContent)
+        super().save(*args, **kwargs)
+
+
+class Post(models.Model):
+    """お知らせ。バッジ発行機関が空なら全体向け（/posts/slug）、あれば機関ページに出す（/issuers/番号/posts/slug）。"""
+
+    issuer = models.ForeignKey(
+        Issuer,
+        models.PROTECT,
+        related_name="posts",
+        verbose_name="バッジ発行機関",
+        blank=True,
+        null=True,
+        db_index=False,
+        help_text="空なら全体向けのお知らせ。",
+    )
+    title = models.CharField("タイトル", max_length=256)
+    slug = models.CharField(
+        "URL の文字列",
+        max_length=64,
+        validators=[slug_validator],
+        help_text="お知らせの URL の末尾に入る。例：20260401-01",
+    )
+    published_on = models.DateField("公開日", help_text="一覧の並び（新しい順）に使う。")
+    body = models.TextField("本文", blank=True, help_text="Markdown で書く。HTML は使えない。")
+    is_draft = models.BooleanField("下書き", default=False, help_text="下書きはポータルに出さない。")
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "post"
+        verbose_name = "お知らせ"
+        verbose_name_plural = "お知らせ"
+        ordering = ["-published_on", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["issuer", "slug"], name="post_issuer_slug_unique"),
+            models.UniqueConstraint(
+                fields=["slug"], condition=models.Q(issuer__isnull=True), name="post_global_slug_unique"
+            ),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    def validate_unique(self, exclude=None):
+        super().validate_unique(exclude)
+        # 全体向け（機関が空）どうしの重複も、保存する前に分かるようにする
+        duplicates = Post.objects.filter(issuer_id=self.issuer_id, slug=self.slug).exclude(pk=self.pk)
+        if self.slug and duplicates.exists():
+            raise ValidationError({"slug": "同じ URL の文字列のお知らせがすでにあります。"})
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        # 読み込んだ時点の URL。変えたときは、前の URL のページも作り直す
+        instance._loaded_path = (instance.__dict__.get("issuer_id"), instance.__dict__.get("slug"))
+        return instance
+
+    @staticmethod
+    def path_of(issuer_id, slug):
+        """ポータルでのお知らせのページの URL。"""
+        return f"/issuers/{issuer_id}/posts/{slug}" if issuer_id else f"/posts/{slug}"
+
+
+# 固定ページの URL に使えない文字列（ポータルのほかのページと重なるもの）
+RESERVED_PAGE_SLUGS = {
+    "posts", "issuers", "dashboard", "discover", "search", "wisdom_badges",
+    "api", "admin", "media", "static", "images", "_next", "404", "500", "index",
+}
+
+
+class SitePage(models.Model):
+    """固定ページ（/slug）と、メニュー・フッターに並べる外部リンク。"""
+
+    class Kind(models.TextChoices):
+        PAGE = "page", "固定ページ"
+        LINK = "link", "外部リンク"
+
+    kind = models.CharField("種類", max_length=8, choices=Kind.choices, default=Kind.PAGE)
+    title = models.CharField("タイトル", max_length=256, help_text="ページの見出しと、メニュー・フッターに出す文字。")
+    slug = models.CharField(
+        "URL の文字列",
+        max_length=64,
+        blank=True,
+        validators=[slug_validator],
+        help_text="固定ページの URL（/文字列）。例：about_site。外部リンクでは使わない。",
+    )
+    body = models.TextField("本文", blank=True, help_text="Markdown で書く。HTML は使えない。外部リンクでは使わない。")
+    url = models.CharField(
+        "リンク先",
+        max_length=2048,
+        blank=True,
+        help_text="外部リンクの URL、またはポータルの中の / から始まるパス（例：/discover）。固定ページでは使わない。",
+    )
+    in_menu = models.BooleanField("メニュー・フッターに出す", default=False)
+    sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
+    updated_at = models.DateTimeField("更新日時", auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "site_page"
+        verbose_name = "固定ページ・外部リンク"
+        verbose_name_plural = "固定ページ・外部リンク"
+        ordering = ["sort_key", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["slug"], condition=models.Q(kind="page"), name="site_page_slug_unique"
+            ),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        # 読み込んだ時点の URL。変えたとき・消したときは、前の URL のページも作り直す
+        instance._loaded_slug = instance.__dict__.get("slug")
+        return instance
+
+    def clean(self):
+        super().clean()
+        if self.kind == self.Kind.PAGE:
+            if not self.slug:
+                raise ValidationError({"slug": "固定ページには URL の文字列が必要です。"})
+            if self.slug.lower() in RESERVED_PAGE_SLUGS:
+                raise ValidationError({"slug": "ポータルのほかのページと重なるので使えません。"})
+            if SitePage.objects.filter(kind=self.Kind.PAGE, slug=self.slug).exclude(pk=self.pk).exists():
+                raise ValidationError({"slug": "同じ URL の文字列の固定ページがすでにあります。"})
+        elif not self.url:
+            raise ValidationError({"url": "外部リンクにはリンク先が必要です。"})
+        else:
+            validate_link(self.url, "url")
+
+    def save(self, *args, **kwargs):
+        if self.sort_key is None:
+            self.sort_key = next_sort_key(SitePage)
+        # 種類に合わない項目は残さない
+        if self.kind == self.Kind.LINK:
+            self.slug = ""
+            self.body = ""
+        else:
+            self.url = ""
+        super().save(*args, **kwargs)
+
+
+class TopPage(models.Model):
+    """トップページの自由記述欄（1件だけ）。ボタン・文章・バナーの順に出す。"""
+
+    body = models.TextField(
+        "文章", blank=True, help_text="Markdown で書く。HTML は使えない。ボタンとバナーの間に出す。"
+    )
+
+    class Meta:
+        managed = True
+        db_table = "top_page"
+        verbose_name = "トップページ"
+        verbose_name_plural = "トップページ"
+
+    def __str__(self):
+        return "トップページ"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        top, _ = cls.objects.get_or_create(pk=1)
+        return top
+
+
+class TopButton(models.Model):
+    """トップページのボタン（「研修コースを探す」と同じ見た目で、その下に並べる）。"""
+
+    top = models.ForeignKey(TopPage, models.CASCADE, related_name="buttons", default=1, db_index=False)
+    label = models.CharField("表示する文字", max_length=64)
+    url = models.CharField(
+        "リンク先", max_length=2048, help_text="ポータルの中なら / から始まるパス（例：/posts/20260401-01）、外なら URL。"
+    )
+    sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
+
+    class Meta:
+        managed = True
+        db_table = "top_button"
+        verbose_name = "ボタン"
+        verbose_name_plural = "ボタン"
+        ordering = ["sort_key", "pk"]
+
+    def __str__(self):
+        return self.label
+
+    def clean(self):
+        super().clean()
+        validate_link(self.url, "url")
+
+    def save(self, *args, **kwargs):
+        if self.sort_key is None:
+            self.sort_key = next_sort_key(TopButton)
+        super().save(*args, **kwargs)
+
+
+class Banner(FileCleanupMixin, models.Model):
+    """トップページのバナー（画像とリンク）。"""
+
+    cleanup_file_fields = ("image",)
+
+    top = models.ForeignKey(TopPage, models.CASCADE, related_name="banners", default=1, db_index=False)
+    image = models.FileField(
+        "画像", upload_to=RandomName("banners"), validators=[validate_logo_image], help_text="SVG か PNG（2MB まで）。"
+    )
+    alt = models.CharField("画像の説明", max_length=256, help_text="画像が見えない人に読み上げる文字。例：〇〇大学")
+    url = models.CharField("リンク先", max_length=2048, help_text="URL、またはポータルの中の / から始まるパス。")
+    sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
+
+    class Meta:
+        managed = True
+        db_table = "banner"
+        verbose_name = "バナー"
+        verbose_name_plural = "バナー"
+        ordering = ["sort_key", "pk"]
+
+    def __str__(self):
+        return self.alt
+
+    def clean(self):
+        super().clean()
+        validate_link(self.url, "url")
+
+    def save(self, *args, **kwargs):
+        if self.sort_key is None:
+            self.sort_key = next_sort_key(Banner)
+        super().save(*args, **kwargs)
+
+
+class DashboardSection(models.Model):
+    """ダッシュボード右側の案内（見出しと本文）。「お知らせ」の欄は自動で出すので、ここには入れない。"""
+
+    heading = models.CharField("見出し", max_length=64)
+    body = models.TextField(
+        "本文", blank=True, help_text="Markdown で書く。リンクは箇条書きにする（例：- [マニュアル](https://example.org/)）。"
+    )
+    sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
+
+    class Meta:
+        managed = True
+        db_table = "dashboard_section"
+        verbose_name = "ダッシュボードの案内"
+        verbose_name_plural = "ダッシュボードの案内"
+        ordering = ["sort_key", "pk"]
+
+    def __str__(self):
+        return self.heading
+
+    def save(self, *args, **kwargs):
+        if self.sort_key is None:
+            self.sort_key = next_sort_key(DashboardSection)
+        super().save(*args, **kwargs)
+
+
+def validate_link(value, field):
+    """リンク先は、ポータルの中のパス（/ から始まる）か、http(s) の URL だけにする。"""
+    # 空白・制御文字・バックスラッシュは、ブラウザが読み飛ばしたり / に置き換えたりして、外のサイトへのリンクになりうる
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch == "\\" for ch in value):
+        raise ValidationError({field: "空白やバックスラッシュ（\\）は使えません。"})
+    if value.startswith("/") and not value.startswith("//"):
+        return
+    if value.startswith(("https://", "http://")):
+        return
+    raise ValidationError({field: "/ から始まるパスか、http:// または https:// から始まる URL を入力してください。"})

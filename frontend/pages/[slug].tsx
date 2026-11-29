@@ -2,12 +2,12 @@ import { GetStaticPropsResult, GetStaticPathsResult } from "next";
 import Error from "next/error";
 import Head from "next/head";
 import { MDXRemoteSerializeResult } from "next-mdx-remote";
-import { serialize } from "next-mdx-remote/serialize";
-import remarkGfm from "remark-gfm";
 import Template from "templates/Content";
-import { readMarkdowns, Markdown } from "lib/markdown";
-import { Page as MdPage, Menu } from "schemas";
-import rehypeImageSize from "lib/rehype-image-size";
+import { PageSummary } from "api/@types";
+import { client, isNotFound } from "lib/client";
+import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
+import { renderMarkdown } from "lib/markdown";
+import { staticError, withStaticLayoutProps } from "lib/site";
 import title from "lib/title";
 
 type Context = {
@@ -21,52 +21,32 @@ type ErrorProps = {
 
 export type Props = {
   source: MDXRemoteSerializeResult;
-  matter: Markdown<MdPage | Menu>["data"]["matter"];
+  matter: PageSummary;
 };
 
-export async function getStaticProps({
-  params: { slug },
-}: Context): Promise<GetStaticPropsResult<ErrorProps | Props>> {
-  const [pages, menus] = await Promise.all([
-    readMarkdowns({ type: "page", sort: false }),
-    readMarkdowns({ type: "menu", sort: false }),
-  ]);
-  if (pages instanceof globalThis.Error)
-    return { props: { title: pages.message, statusCode: 500 } };
-  if (menus instanceof globalThis.Error)
-    return { props: { title: menus.message, statusCode: 500 } };
-  const markdown = [...pages, ...menus].find(
-    (markdown) => markdown.data.matter.slug === slug,
-  );
-  if (!markdown)
-    return { props: { title: "Content Not Found", statusCode: 404 } };
-  const source = await serialize(markdown.value.toString(), {
-    mdxOptions: {
-      rehypePlugins: [rehypeImageSize],
-      remarkPlugins: [remarkGfm],
-    },
-  });
-  return {
-    props: {
-      source,
-      matter: markdown.data.matter,
-    },
-  };
-}
+export const getStaticProps = withStaticLayoutProps(
+  async ({
+    params: { slug },
+  }: Context): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
+    try {
+      const { body, ...matter } = await client.pages.$get({ query: { slug } });
+      return {
+        props: { source: await renderMarkdown(body), matter },
+        revalidate: REVALIDATE_INTERVAL_SECONDS,
+      };
+    } catch (e) {
+      if (isNotFound(e))
+        return { notFound: true, revalidate: REVALIDATE_INTERVAL_SECONDS };
+      return staticError(e);
+    }
+  },
+);
 
+/** 固定ページは、はじめて開かれたとき（または保存したとき）に作る */
 export async function getStaticPaths(): Promise<
   GetStaticPathsResult<Context["params"]>
 > {
-  const [pages, menus] = await Promise.all([
-    readMarkdowns({ type: "page", sort: false }),
-    readMarkdowns({ type: "menu", sort: false }),
-  ]);
-  if (pages instanceof globalThis.Error) return { paths: [], fallback: false };
-  if (menus instanceof globalThis.Error) return { paths: [], fallback: false };
-  const paths = [...pages, ...menus].map((markdown) => ({
-    params: { slug: markdown.data.matter.slug },
-  }));
-  return { paths, fallback: false };
+  return { paths: [], fallback: "blocking" };
 }
 
 export default function Page(props: ErrorProps | Props) {

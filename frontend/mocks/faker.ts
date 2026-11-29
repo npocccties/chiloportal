@@ -10,6 +10,10 @@ import {
   Criteria,
   ConsumerGoal,
   ConsumerBadge,
+  Page,
+  Post,
+  PostSummary,
+  Site,
 } from "api/@types";
 
 export const consumer = (): Consumer => ({
@@ -24,6 +28,50 @@ export const issuer = (): Issuer => ({
   name: faker.company.name(),
   url: faker.internet.url(),
   email: faker.internet.email(),
+  logo: "/images/mock-issuer.png",
+  background_image: null,
+  learning_contents: [...Array(3)].map(() => ({
+    name: faker.lorem.words(),
+    url: faker.internet.url(),
+    description: faker.lorem.sentence(),
+  })),
+});
+
+export const postSummary = (): PostSummary => ({
+  issuer_id: null,
+  title: faker.lorem.sentence(),
+  slug: faker.string.alphanumeric(10),
+  published_on: faker.date.past().toISOString().slice(0, 10),
+});
+
+export const post = (): Post => ({
+  ...postSummary(),
+  body: `## ${faker.lorem.words()}\n\n${faker.lorem.paragraphs()}`,
+});
+
+export const page = (): Page => ({
+  title: faker.lorem.words(),
+  slug: faker.string.alphanumeric(10),
+  body: faker.lorem.paragraphs(),
+});
+
+export const site = (): Site => ({
+  menu: [
+    { title: "このサイトについて", slug: "about_site", url: null },
+    { title: "お問い合わせ", slug: "contact", url: null },
+    { title: "マニュアル", slug: null, url: "https://example.org/manual" },
+  ],
+  top: {
+    buttons: [{ label: faker.lorem.words(), url: "/posts" }],
+    body: "[お知らせ](/posts)",
+    banners: [],
+  },
+  dashboard: [
+    {
+      heading: "マニュアル",
+      body: "- [マニュアル](https://example.org/manual)",
+    },
+  ],
 });
 
 export const field = (): FieldDetail => ({

@@ -58,6 +58,5 @@ public/images/*
 !public/images/mock*
 !public/images/hero/
 
-# contents
-contents/*
-!contents/.keep
+# contents（以前の静的コンテンツ。管理画面に移す（backend/server_import_contents.sh）までサーバーに残っている）
+contents/
