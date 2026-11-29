@@ -382,6 +382,25 @@ class ImportContentsTest(MediaTestCase):
         self.assertEqual(TopPage.load().body, "")
         self.assertIn("トップの欄に HTML があるので移しません", output)
 
+    def test_examples_used_when_contents_has_no_markdown(self):
+        # contents にマークダウンがなく YAML だけある環境：マークダウンは examples、YAML は contents から読む
+        for path in self.contents.rglob("*.md"):
+            path.unlink()
+        examples = self.dir / "examples"
+        examples.mkdir()
+        (examples / "concept.md").write_text(
+            "---\ntitle: サイトについて\ntype: menu\nslug: concept\norder: 1\n---\n\n説明\n", encoding="utf-8"
+        )
+        (examples / "issuer-1.yaml").write_text(
+            f"issuerId: {self.univ.pk}\nlearningContents:\n  - name: 見本\n    type: public\n    url: https://example.org/\n    description: x\n",
+            encoding="utf-8",
+        )
+        self.run_command("--examples", str(examples))
+        self.assertEqual(list(SitePage.objects.values_list("slug", "title")), [("concept", "サイトについて")])
+        self.assertEqual(
+            list(LearningContent.objects.values_list("name", flat=True)), ["教材", "研修"]
+        )
+
     def test_logos(self):
         response = mock.Mock(content=SVG, headers={"Content-Type": "image/svg+xml"})
         response.raise_for_status.return_value = None

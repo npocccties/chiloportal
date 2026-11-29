@@ -5,6 +5,7 @@
 #
 # サーバーでは server_import_contents.sh から実行する（フロントエンドの contents/ と public/ を読めるようにする）。
 # 読むのは、拡張子がちょうど .md・.yml・.yaml のファイルだけ（名前に日付などを付けた控えは読まない）。
+# 以前のフロントエンドと同じく、contents/ にマークダウン（YAML）が1つもなければ、--examples のフォルダのものを読む。
 #
 # ・*.yml / *.yaml（issuerId のあるもの）：機関ページの背景画像（backgroundImage）と学習コンテンツ（learningContents）
 # ・*.md の type: post：お知らせ（issuerId がなければ全体向け）
@@ -60,6 +61,10 @@ class Command(BaseCommand):
         parser.add_argument("contents", help="contents のフォルダ")
         parser.add_argument("--public", help="public のフォルダ（背景画像を読むため）")
         parser.add_argument(
+            "--examples",
+            help="以前の examples のフォルダ。contents にマークダウン（YAML）がなければ、こちらを読む（以前のフロントエンドと同じ）",
+        )
+        parser.add_argument(
             "--logo-path",
             help="各機関の URL に足すと機関のロゴになるパス（フロントエンドの NEXT_PUBLIC_BADGES_ISSUER_IMAGE_PATH の値）",
         )
@@ -72,13 +77,16 @@ class Command(BaseCommand):
         self.warnings = []
         self.counts = {"機関の設定": 0, "学習コンテンツ": 0, "背景画像": 0, "お知らせ": 0, "固定ページ": 0, "トップの文章": 0, "ロゴ": 0}
         # 1つのトランザクションにまとめる（ポータルのページの作り直しも、最後に1回だけ送る）
+        examples = Path(options["examples"]) if options["examples"] else None
+        config_root, configs = self.choose(root, examples, {".yml", ".yaml"}, "YAML")
+        markdown_root, markdowns = self.choose(root, examples, {".md"}, "マークダウン")
         with transaction.atomic():
-            for path in find_files(root, {".yml", ".yaml"}):
-                self.import_config(root, path)
+            for path in configs:
+                self.import_config(config_root, path)
             menu_orders = []
             pages = []
-            for path in find_files(root, {".md"}):
-                self.import_markdown(root, path, menu_orders, pages)
+            for path in markdowns:
+                self.import_markdown(markdown_root, path, menu_orders, pages)
             self.order_pages(menu_orders, pages)
             if options["logo_path"]:
                 self.import_logos(options["logo_path"])
@@ -86,6 +94,16 @@ class Command(BaseCommand):
             self.stdout.write(f"{name}：{count} 件")
         for warning in self.warnings:
             self.stdout.write(self.style.WARNING(f"注意：{warning}"))
+
+    def choose(self, root, examples, extensions, name):
+        """contents にファイルがなければ examples を読む（以前のフロントエンドと同じ切り替え）。"""
+        files = find_files(root, extensions)
+        if files or examples is None:
+            return root, files
+        if not examples.is_dir():
+            raise CommandError(f"フォルダがありません：{examples}")
+        self.stdout.write(f"contents に{name}がないので、{examples} の{name}を読みます。")
+        return examples, find_files(examples, extensions)
 
     def warn(self, root, path, message):
         self.warnings.append(f"{path.relative_to(root)}：{message}")
