@@ -58,11 +58,11 @@ class FileCleanupMixin(models.Model):
         self._delete_files_later(replaced)
         self._loaded_files = {name: getattr(self, name).name for name in self.cleanup_file_fields}
 
-    def delete(self, *args, **kwargs):
-        files = [(name, getattr(self, name).name) for name in self.cleanup_file_fields if getattr(self, name)]
-        result = super().delete(*args, **kwargs)
-        self._delete_files_later(files)
-        return result
+    def delete_files_later(self):
+        """データを消したときに、画像のファイルも消す（signals.py の post_delete から呼ぶ。まとめて消したときも呼ばれる）。"""
+        self._delete_files_later(
+            [(name, getattr(self, name).name) for name in self.cleanup_file_fields if getattr(self, name)]
+        )
 
 
 SORT_KEY_HELP = "小さい順に表示する。空のまま保存すると末尾の番号が入る。"
@@ -661,7 +661,7 @@ class Post(models.Model):
 # 固定ページの URL に使えない文字列（ポータルのほかのページと重なるもの）
 RESERVED_PAGE_SLUGS = {
     "posts", "issuers", "dashboard", "discover", "search", "wisdom_badges",
-    "api", "admin", "media", "static", "images", "_next", "404", "500",
+    "api", "admin", "media", "static", "images", "_next", "404", "500", "index",
 }
 
 
@@ -706,6 +706,13 @@ class SitePage(models.Model):
 
     def __str__(self):
         return self.title
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        # 読み込んだ時点の URL。変えたとき・消したときは、前の URL のページも作り直す
+        instance._loaded_slug = instance.__dict__.get("slug")
+        return instance
 
     def clean(self):
         super().clean()
@@ -849,6 +856,9 @@ class DashboardSection(models.Model):
 
 def validate_link(value, field):
     """リンク先は、ポータルの中のパス（/ から始まる）か、http(s) の URL だけにする。"""
+    # 空白・制御文字・バックスラッシュは、ブラウザが読み飛ばしたり / に置き換えたりして、外のサイトへのリンクになりうる
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch == "\\" for ch in value):
+        raise ValidationError({field: "空白やバックスラッシュ（\\）は使えません。"})
     if value.startswith("/") and not value.startswith("//"):
         return
     if value.startswith(("https://", "http://")):

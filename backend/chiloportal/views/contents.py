@@ -38,8 +38,8 @@ class SiteDetail(BaseAPIView):
 
     def _get(self, request):
         menu = SitePage.objects.filter(in_menu=True).order_by("sort_key", "pk")
-        top = TopPage.load()
-        top = TopPage.objects.prefetch_related("buttons", "banners").get(pk=top.pk)
+        # 読むだけの API なので、トップページの行がなくても作らない（まだ一度も保存していなければ空）
+        top = TopPage.objects.prefetch_related("buttons", "banners").filter(pk=1).first()
         sections = DashboardSection.objects.order_by("sort_key", "pk")
         return Response(to_site(menu, top, sections))
 

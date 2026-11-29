@@ -61,8 +61,20 @@ def post_changed(sender, instance, **kwargs):
 
 @receiver([post_save, post_delete], sender=SitePage)
 def site_page_changed(sender, instance, **kwargs):
-    # 固定ページと外部リンクは、すべてのページのメニュー・フッターに出る
+    # 固定ページと外部リンクは、すべてのページのメニュー・フッターに出る。
+    # すべてのページは今ある固定ページから数えるので、URL を変えた・消した固定ページの前の URL は別に指定する
     revalidate.request_all()
+    loaded_slug = getattr(instance, "_loaded_slug", None)
+    if loaded_slug and (kwargs.get("signal") is post_delete or loaded_slug != instance.slug):
+        revalidate.request_paths(f"/{loaded_slug}")
+    instance._loaded_slug = instance.slug
+
+
+@receiver(post_delete, sender=Issuer)
+@receiver(post_delete, sender=IssuerPage)
+@receiver(post_delete, sender=Banner)
+def files_deleted(sender, instance, **kwargs):
+    instance.delete_files_later()
 
 
 @receiver([post_save, post_delete], sender=TopPage)

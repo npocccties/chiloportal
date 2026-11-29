@@ -5,7 +5,7 @@ import { MDXRemoteSerializeResult } from "next-mdx-remote";
 import Template from "templates/Top";
 import title from "lib/title";
 import { renderMarkdown } from "lib/markdown";
-import { getSite, withLayoutProps } from "lib/site";
+import { getSite, staticError, withStaticLayoutProps } from "lib/site";
 import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
 import { Site } from "api/@types";
 
@@ -20,7 +20,7 @@ export type Props = {
   banners: Site["top"]["banners"];
 };
 
-export const getStaticProps = withLayoutProps(
+export const getStaticProps = withStaticLayoutProps(
   async (): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
     try {
       const { top } = await getSite();
@@ -32,11 +32,8 @@ export const getStaticProps = withLayoutProps(
         },
         revalidate: REVALIDATE_INTERVAL_SECONDS,
       };
-    } catch {
-      return {
-        props: { title: "Internal Server Error", statusCode: 500 },
-        revalidate: REVALIDATE_INTERVAL_SECONDS,
-      };
+    } catch (e) {
+      return staticError(e);
     }
   },
 );

@@ -7,7 +7,7 @@ import { PostSummary } from "api/@types";
 import { client, isNotFound } from "lib/client";
 import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
 import { renderMarkdown } from "lib/markdown";
-import { withLayoutProps } from "lib/site";
+import { staticError, withStaticLayoutProps } from "lib/site";
 import title from "lib/title";
 
 type Context = {
@@ -24,7 +24,7 @@ export type Props = {
   matter: PostSummary;
 };
 
-export const getStaticProps = withLayoutProps(
+export const getStaticProps = withStaticLayoutProps(
   async ({
     params: { slug },
   }: Context): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
@@ -37,10 +37,7 @@ export const getStaticProps = withLayoutProps(
     } catch (e) {
       if (isNotFound(e))
         return { notFound: true, revalidate: REVALIDATE_INTERVAL_SECONDS };
-      return {
-        props: { title: "Internal Server Error", statusCode: 500 },
-        revalidate: REVALIDATE_INTERVAL_SECONDS,
-      };
+      return staticError(e);
     }
   },
 );

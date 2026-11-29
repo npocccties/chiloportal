@@ -5,7 +5,7 @@ import Template from "templates/Posts";
 import { PostSummary } from "api/@types";
 import { client } from "lib/client";
 import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
-import { withLayoutProps } from "lib/site";
+import { staticError, withStaticLayoutProps } from "lib/site";
 import title from "lib/title";
 
 type ErrorProps = {
@@ -17,16 +17,13 @@ export type Props = {
   posts: PostSummary[];
 };
 
-export const getStaticProps = withLayoutProps(
+export const getStaticProps = withStaticLayoutProps(
   async (): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
     try {
       const posts = await client.posts.list.$get();
       return { props: { posts }, revalidate: REVALIDATE_INTERVAL_SECONDS };
-    } catch {
-      return {
-        props: { title: "Internal Server Error", statusCode: 500 },
-        revalidate: REVALIDATE_INTERVAL_SECONDS,
-      };
+    } catch (e) {
+      return staticError(e);
     }
   },
 );

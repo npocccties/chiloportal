@@ -81,11 +81,13 @@ def to_site(menu, top, dashboard_sections):
             for page in menu
         ],
         "top": {
-            "buttons": [{"label": button.label, "url": button.url} for button in top.buttons.all()],
-            "body": top.body,
+            "buttons": [{"label": button.label, "url": button.url} for button in top.buttons.all()] if top else [],
+            "body": top.body if top else "",
             "banners": [
                 {"image": file_url(banner.image), "alt": banner.alt, "url": banner.url} for banner in top.banners.all()
-            ],
+            ]
+            if top
+            else [],
         },
         "dashboard": [{"heading": section.heading, "body": section.body} for section in dashboard_sections],
     }

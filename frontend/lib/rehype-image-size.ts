@@ -16,7 +16,8 @@ const rehypeImageSize: Pluggable = () => {
         typeof src === "string" &&
         src.startsWith("/") &&
         !src.startsWith("//") &&
-        !src.startsWith("/media/")
+        !src.startsWith("/media/") &&
+        !src.split("/").includes("..")
       ) {
         imageSizeFromFile("public" + src)
           .then(({ width, height }) => {

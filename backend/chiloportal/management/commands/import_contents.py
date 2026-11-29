@@ -15,6 +15,7 @@
 #
 # 何度実行しても同じ結果になる。お知らせと固定ページは URL の文字列（slug）で探して上書きし、
 # 機関の学習コンテンツは入れ直す。contents/ にないものは消さない。
+# お知らせの「下書き」は contents/ にない項目なので、すでにあるお知らせでは変えない（新しく作るときは公開）。
 #
 import re
 from pathlib import Path
@@ -28,7 +29,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from ...images import validate_logo_image, validate_photo_image
-from ...models import Issuer, LearningContent, Post, SitePage, TopPage
+from ...models import RESERVED_PAGE_SLUGS, Issuer, LearningContent, Post, SitePage, TopPage, slug_validator
 
 FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 HTML_TAG = re.compile(r"<[A-Za-z]")
@@ -88,8 +89,9 @@ class Command(BaseCommand):
             for path in markdowns:
                 self.import_markdown(markdown_root, path, menu_orders, pages)
             self.order_pages(menu_orders, pages)
-            if options["logo_path"]:
-                self.import_logos(options["logo_path"])
+        # ロゴは外のサイトから取ってくるので、時間がかかってもほかの保存を待たせないよう、別に保存する
+        if options["logo_path"]:
+            self.import_logos(options["logo_path"])
         for name, count in self.counts.items():
             self.stdout.write(f"{name}：{count} 件")
         for warning in self.warnings:
@@ -162,6 +164,20 @@ class Command(BaseCommand):
             self.warn(root, path, "フロントマター（type）がないので移しません。")
             return
         kind = matter["type"]
+        if kind in ("post", "menu", "page"):
+            required = ["title", "slug", "datePublished"] if kind == "post" else ["title", "slug"]
+            missing = [key for key in required if not matter.get(key)]
+            if missing:
+                self.warn(root, path, f"フロントマターに {'・'.join(missing)} がないので移しません。")
+                return
+            try:
+                slug_validator(str(matter["slug"]))
+            except ValidationError:
+                self.warn(root, path, f"URL の文字列（{matter['slug']}）に使えない文字があるので移しません。")
+                return
+            if kind != "post" and str(matter["slug"]).lower() in RESERVED_PAGE_SLUGS:
+                self.warn(root, path, f"URL の文字列（{matter['slug']}）はポータルのほかのページと重なるので移しません。")
+                return
         if kind in ("post", "menu", "page") and HTML_TAG.search(body):
             self.warn(root, path, "本文に HTML があります。ポータルでは HTML を表示しないので、管理画面で Markdown に直してください。")
         if kind == "post":
@@ -174,7 +190,8 @@ class Command(BaseCommand):
             )
             self.counts["固定ページ"] += 1
             if kind == "menu":
-                menu_orders.append((matter.get("order", 0), page.pk))
+                order = matter.get("order")
+                menu_orders.append((order if isinstance(order, (int, float)) else 0, page.pk))
             else:
                 pages.append(page.pk)
         elif kind == "custom":
@@ -204,7 +221,8 @@ class Command(BaseCommand):
         Post.objects.update_or_create(
             issuer=issuer,
             slug=str(matter["slug"]),
-            defaults={
+            defaults={"title": matter["title"], "published_on": matter["datePublished"], "body": body},
+            create_defaults={
                 "title": matter["title"],
                 "published_on": matter["datePublished"],
                 "body": body,

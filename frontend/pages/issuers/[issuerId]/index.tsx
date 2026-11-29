@@ -4,7 +4,7 @@ import Head from "next/head";
 import { client } from "lib/client";
 import Template from "templates/Issuer";
 import { NEXT_PUBLIC_API_MOCKING, REVALIDATE_INTERVAL_SECONDS } from "lib/env";
-import { withLayoutProps } from "lib/site";
+import { staticError, withStaticLayoutProps } from "lib/site";
 import title from "lib/title";
 import { PortalCategory, Issuer, PostSummary } from "api/@types";
 
@@ -32,7 +32,7 @@ async function findIssuer(issuerId: number): Promise<Issuer | undefined> {
   return issuers.find((issuer) => issuer.issuer_id === issuerId);
 }
 
-export const getStaticProps = withLayoutProps(
+export const getStaticProps = withStaticLayoutProps(
   async ({
     params: { issuerId },
   }: Context): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
@@ -43,11 +43,8 @@ export const getStaticProps = withLayoutProps(
         findIssuer(Number(issuerId)),
         client.posts.list.$get({ query: { issuer_id: Number(issuerId) } }),
       ]);
-    } catch {
-      return {
-        revalidate: REVALIDATE_INTERVAL_SECONDS,
-        props: { title: "Internal Server Error", statusCode: 500 },
-      };
+    } catch (e) {
+      return staticError(e);
     }
     if (!issuer)
       return { notFound: true, revalidate: REVALIDATE_INTERVAL_SECONDS };

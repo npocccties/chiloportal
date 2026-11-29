@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { withLayoutProps, menuHref, isExternal } from "lib/site";
+import {
+  withLayoutProps,
+  withStaticLayoutProps,
+  menuHref,
+  isExternal,
+} from "lib/site";
 
 vi.mock("lib/client", () => ({
   client: {
@@ -50,17 +55,49 @@ describe("withLayoutProps", () => {
     });
   });
 
-  test("ページのデータを得る関数は、すべて withLayoutProps で包んでいる", () => {
+  test("ページのデータを得る関数は、すべてメニュー・フッターの情報を足す関数で包んでいる", () => {
     const files = pageFiles();
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      for (const name of ["getStaticProps", "getServerSideProps"]) {
+      // 前もって作るページは withStaticLayoutProps、開くたびに作るページは withLayoutProps
+      const wrappers = {
+        getStaticProps: "withStaticLayoutProps",
+        getServerSideProps: "withLayoutProps",
+      };
+      for (const [name, wrapper] of Object.entries(wrappers)) {
         if (!source.includes(name)) continue;
         expect(source, `${file} の ${name}`).toMatch(
-          new RegExp(`export const ${name} = withLayoutProps\\(`),
+          new RegExp(`export const ${name} = ${wrapper}\\(`),
         );
       }
+    }
+  });
+});
+
+describe("withStaticLayoutProps", () => {
+  test("動いているときにメニュー・フッターが得られなければ、例外を投げて前のページを残す", async () => {
+    const { client } = await import("lib/client");
+    vi.mocked(client.site.$get).mockRejectedValueOnce(new Error("down"));
+    const getProps = withStaticLayoutProps(async () => ({ props: { a: 1 } }));
+    await expect(getProps()).rejects.toThrow("down");
+  });
+
+  test("ビルドのときは、メニュー・フッターを空にして短い間隔で作り直す", async () => {
+    const { client } = await import("lib/client");
+    vi.mocked(client.site.$get).mockRejectedValueOnce(new Error("down"));
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    try {
+      const getProps = withStaticLayoutProps(async () => ({
+        props: { a: 1 },
+        revalidate: 600,
+      }));
+      expect(await getProps()).toEqual({
+        props: { a: 1, layout: { menu: [] } },
+        revalidate: 10,
+      });
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

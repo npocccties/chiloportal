@@ -86,7 +86,7 @@ class ContentsModelTest(TestCase):
         for url in ["/wisdom_badges/1", "https://example.org/"]:
             LearningContent(issuer=univ, name="教材", url=url, sort_key=1).full_clean()
             SitePage(kind=SitePage.Kind.LINK, title="リンク", url=url).full_clean()
-        for url in ["javascript:alert(1)", "//example.org/", "example.org"]:
+        for url in ["javascript:alert(1)", "//example.org/", "example.org", "/\\example.org", "/\t/example.org", "/a b"]:
             with self.assertRaises(ValidationError, msg=url):
                 LearningContent(issuer=univ, name="教材", url=url, sort_key=1).full_clean()
             with self.assertRaises(ValidationError, msg=url):
@@ -149,6 +149,13 @@ class ContentsApiTest(MediaTestCase):
         self.assertEqual(self.client.get("/api/v1/pages/", {"slug": "contact"}).json()["body"], "本文")
         self.assertEqual(self.client.get("/api/v1/pages/", {"slug": "none"}).status_code, 404)
 
+    def test_site_without_top_page(self):
+        # トップページを一度も保存していなくても、読むだけで行を作らずに空を返す
+        TopPage.objects.all().delete()
+        site = self.client.get("/api/v1/site/").json()
+        self.assertEqual(site["top"], {"buttons": [], "body": "", "banners": []})
+        self.assertFalse(TopPage.objects.exists())
+
     def test_site(self):
         site = self.client.get("/api/v1/site/").json()
         self.assertEqual(
@@ -206,11 +213,45 @@ class ContentsRevalidateTest(TestCase):
         SitePage.objects.create(kind=SitePage.Kind.LINK, title="リンク", url="https://example.org/")
         self.assertTrue(self.reserved()[2])
 
+    def test_site_page_renamed_or_deleted_rebuilds_old_path(self):
+        page = SitePage.objects.create(kind=SitePage.Kind.PAGE, title="ページ", slug="about", body="x")
+        page = SitePage.objects.get(pk=page.pk)
+        self.reserve.reset_mock()
+        page.slug = "about2"
+        page.save()
+        self.assertEqual(self.reserved()[1], {"/about"})
+        page = SitePage.objects.get(pk=page.pk)
+        self.reserve.reset_mock()
+        page.delete()
+        self.assertEqual(self.reserved()[1], {"/about2"})
+        self.assertTrue(self.reserved()[2])
+
+
     def test_top_and_learning_content(self):
         TopButton.objects.create(top=TopPage.load(), label="ボタン", url="/discover")
         LearningContent.objects.create(issuer=self.univ, name="教材", url="https://example.org/")
         self.assertEqual(self.reserved(), ({self.univ.pk}, {"/"}, False))
 
+
+class ContentsRevalidateMergeTest(TestCase):
+    """1回の保存で予約された機関・ページ・すべてを、保存が確定してから1回にまとめて送る。"""
+
+    def test_merged_into_one_request(self):
+        # 準備のデータでは予約しない（テストのトランザクションは確定しないので、予約が残ってしまう）
+        univ = Issuer.objects.create(name="A大学")
+        env = {"REVALIDATE_URL": "http://frontend.example.org/api/revalidate", "REVALIDATE_SECRET": "s"}
+        with mock.patch.dict("os.environ", env), mock.patch.object(revalidate, "send") as send, mock.patch.object(
+            revalidate.threading, "Thread", side_effect=lambda target, args, daemon: mock.Mock(start=lambda: target(*args))
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                Post.objects.create(issuer=univ, title="お知らせ", slug="a", published_on=date(2026, 4, 1))
+                Post.objects.create(title="全体", slug="b", published_on=date(2026, 4, 1))
+                SitePage.objects.create(kind=SitePage.Kind.LINK, title="リンク", url="https://example.org/")
+        send.assert_called_once()
+        issuer_ids, paths, all_pages = send.call_args.args
+        self.assertIn(univ.pk, issuer_ids)
+        self.assertEqual(paths, {f"/issuers/{univ.pk}/posts/a", "/posts/b", "/posts"})
+        self.assertTrue(all_pages)
 
 @shibboleth_settings
 class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
@@ -329,6 +370,15 @@ class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
         self.assertEqual(list(TopButton.objects.values_list("label", flat=True)), ["受講する"])
         self.assertEqual(Banner.objects.get().alt, "A大学")
 
+    def test_banner_files_deleted_with_bulk_delete(self):
+        banner = Banner.objects.create(
+            top=TopPage.load(), image=SimpleUploadedFile("b.svg", SVG), alt="A大学", url="https://example.org/"
+        )
+        name, storage = banner.image.name, banner.image.storage
+        with self.captureOnCommitCallbacks(execute=True):
+            Banner.objects.all().delete()
+        self.assertFalse(storage.exists(name))
+
     def test_replaced_logo_file_is_deleted(self):
         self.univ.logo = SimpleUploadedFile("logo.png", PNG)
         self.univ.save()
@@ -409,6 +459,18 @@ class ImportContentsTest(MediaTestCase):
         self.assertEqual(Post.objects.count(), 2)
         self.assertEqual(SitePage.objects.count(), 3)
         self.assertEqual(LearningContent.objects.count(), 2)
+
+    def test_reimport_keeps_draft_and_skips_broken_files(self):
+        self.run_command()
+        Post.objects.filter(slug="20260301-01").update(is_draft=True)
+        (self.contents / "broken.md").write_text("---\ntitle: タイトルだけ\ntype: post\n---\n\n本文\n", encoding="utf-8")
+        (self.contents / "posts.md").write_text("---\ntitle: 重なる\ntype: page\nslug: posts\n---\n\n本文\n", encoding="utf-8")
+        output = self.run_command()
+        # 管理画面で下書きにしたお知らせは、移し直しても下書きのまま
+        self.assertTrue(Post.objects.get(slug="20260301-01").is_draft)
+        self.assertIn("broken.md：フロントマターに slug・datePublished がない", output)
+        self.assertIn("posts.md：URL の文字列（posts）はポータルのほかのページと重なる", output)
+        self.assertFalse(SitePage.objects.filter(slug="posts").exists())
 
     def test_top_with_html_is_skipped(self):
         (self.contents / "custom-top.md").write_text(
