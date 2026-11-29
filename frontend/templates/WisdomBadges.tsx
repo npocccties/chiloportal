@@ -1,5 +1,4 @@
 import { useState } from "react";
-import Image from "next/image";
 import { Icon } from "@iconify/react";
 import Breadcrumbs from "components/Breadcrumbs";
 import Container from "components/Container";
@@ -60,7 +59,9 @@ export default function WisdomBadges({
             alt=""
           />
         ) : (
-          <Image
+          // 取り込んだバッジ・スタンプの画像（/images/）は nginx が IMAGE_DIR から配るので、ビルドしたときになかった画像もある。画像の最適化は通さない
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
             className="shrink-0 w-7/12 max-w-[260px] md:w-[40vw] md:max-w-[280px] lg:max-w-[320px]"
             src={`/images/${wisdomBadges.image}`}
             width={320}

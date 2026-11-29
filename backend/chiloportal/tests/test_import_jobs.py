@@ -75,6 +75,25 @@ class ImportUrlTest(ImportTestCase):
         self.assertIn("対応づけられていません", outcome.message)
 
 
+class ImportErrorDetailTest(ImportTestCase):
+    def test_error_shows_http_status_and_connection_failure(self):
+        html = make_response(BADGE_URL, b"<html>login</html>", "text/html; charset=utf-8")
+        html.status_code = 303
+        with mock.patch.object(importer.requests, "get", return_value=html):
+            job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, None, "")])
+            importer.process_job(job)
+        self.assertEqual(
+            job.items.get().message, "JSONが取得できませんでした。（HTTP 303、text/html; charset=utf-8）"
+        )
+        job = importer.create_job(ImportJob.Kind.URL, self.overall, [(OTHER_URL, None, "")])
+        importer.process_job(job)
+        self.assertEqual(job.items.get().message, "JSONが取得できませんでした。（接続できませんでした：ConnectionError）")
+        with mock.patch.object(importer.requests, "get", side_effect=requests.exceptions.SSLError("certificate has expired")):
+            job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, None, "")])
+            importer.process_job(job)
+        self.assertIn("SSL の証明書を確かめられませんでした", job.items.get().message)
+
+
 class CreateJobTest(ImportTestCase):
     def test_issuer_admin_limited_to_assigned_moodles(self):
         job = importer.create_job(
@@ -172,6 +191,11 @@ class ImportAdminTest(ShibbolethLoginMixin, ImportTestCase):
         changelist = reverse("admin:chiloportal_wisdombadges_changelist")
         self.client.post(changelist, {"action": "exclude_from_import", "_selected_action": [badge.pk]})
         self.assertTrue(WisdomBadges.objects.get(pk=badge.pk).import_excluded)
+        # 除外しているかは、一覧の列とバッジの画面で分かる
+        response = self.client.get(changelist)
+        self.assertContains(response, "column-import_excluded")
+        response = self.client.get(reverse("admin:chiloportal_wisdombadges_change", args=[badge.pk]))
+        self.assertIs(response.context["adminform"].form["import_excluded"].value(), True)
         self.client.post(changelist, {"action": "include_in_import", "_selected_action": [badge.pk]})
         self.assertFalse(WisdomBadges.objects.get(pk=badge.pk).import_excluded)
         self.client.post(changelist, {"action": "reimport", "_selected_action": [badge.pk]})

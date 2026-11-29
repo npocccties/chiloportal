@@ -11,7 +11,9 @@ type Props = {
 function KnowledgeBadgesItem({ className, knowledgeBadges }: Props) {
   return (
     <section className={clsx("flex items-center gap-4", className)}>
-      <Image
+      {/* 取り込んだバッジ・スタンプの画像（/images/）は nginx が IMAGE_DIR から配るので、ビルドしたときになかった画像もある。画像の最適化は通さない */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
         className="shrink-0"
         src={`/images/${knowledgeBadges.image}`}
         width={80}

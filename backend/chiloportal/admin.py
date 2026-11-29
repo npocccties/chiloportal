@@ -179,10 +179,12 @@ class WisdomBadgesAdmin(IssuerScoped):
             "表示用の画像（取り込み直しても変わらない）",
             {"fields": ["image_preview", "display_image"]},
         ),
-        ("Moodle から取り込んだ内容", {"fields": moodle_fields}),
+        ("Moodle から取り込んだ内容", {"fields": ["import_excluded", *moodle_fields]}),
     ]
     readonly_fields = ["issuer", "published_at", "image_preview", *moodle_fields]
-    list_display = ["name", "status", "portal_category", "label_names", "issuer", "published_at", "issuer_name"]
+    list_display = [
+        "name", "status", "portal_category", "label_names", "issuer", "published_at", "issuer_name", "import_excluded",
+    ]
     list_display_links = ["name"]
     list_filter = ["status", UnmappedFilter, "issuer", "portal_category", "labels", "import_excluded"]
     list_select_related = ["issuer", "portal_category"]

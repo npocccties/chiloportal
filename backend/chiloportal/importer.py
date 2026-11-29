@@ -80,9 +80,17 @@ class BadgeImporter:
 
     def request_get_json(self, url):
         try:
-            json = self.request_get(url).json()
-        except:
-            raise AppException("JSONが取得できませんでした。")
+            response = self.request_get(url)
+        except AppException as e:
+            raise AppException("JSONが取得できませんでした。", e.detail)
+        try:
+            json = response.json()
+        except ValueError:
+            # 取り込みの結果に、どんな応答だったかを残す（ログインの画面に回された、など）
+            content_type = response.headers.get("Content-Type", "")
+            raise AppException("JSONが取得できませんでした。", f"HTTP {response.status_code}、{content_type}")
+        if not isinstance(json, dict):
+            raise AppException("JSONが取得できませんでした。", "バッジの JSON ではありません")
         error = json.get("error")
         if error != None:
             raise AppException(f"APIのレスポンスにエラーが含まれるため処理を中断します。エラー内容: {error}")
@@ -93,9 +101,16 @@ class BadgeImporter:
         logger.debug("url: " + url)
         try:
             return requests.get(url)
+        except requests.exceptions.SSLError as e:
+            # 証明書の確かめは外さない（なりすましたサーバーから取り込まないため）
+            logger.error(str(e))
+            raise AppException(
+                "APIへのリクエストでエラーが発生しました。",
+                "SSL の証明書を確かめられませんでした。期限切れや名前の違いなど、相手のサーバーの証明書を確かめてください",
+            )
         except requests.exceptions.RequestException as e:
             logger.error(str(e))
-            raise AppException("APIへのリクエストでエラーが発生しました。")
+            raise AppException("APIへのリクエストでエラーが発生しました。", f"接続できませんでした：{e.__class__.__name__}")
 
     def get_badge_data(self, json):
         id = json.get("id")
@@ -458,7 +473,7 @@ def process_job(job):
         try:
             outcome = import_url(item.url, item.portal_category)
         except AppException as e:
-            outcome = Outcome(ImportItem.Result.ERROR, message=str(e))
+            outcome = Outcome(ImportItem.Result.ERROR, message=e.describe())
         except Exception as e:  # 想定外の失敗でも、ほかのバッジの取り込みは続ける
             logger.exception(f"Import failed: {item.url}")
             outcome = Outcome(ImportItem.Result.ERROR, message=f"取り込めませんでした（{e.__class__.__name__}）。")

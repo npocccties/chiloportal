@@ -31,7 +31,9 @@ function WisdomBadgesItem({ wisdomBadges }: Props) {
           alt=""
         />
       ) : (
-        <Image
+        // 取り込んだバッジ・スタンプの画像（/images/）は nginx が IMAGE_DIR から配るので、ビルドしたときになかった画像もある。画像の最適化は通さない
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
           src={`/images/${wisdomBadges.image}`}
           width={100}
           height={100}
