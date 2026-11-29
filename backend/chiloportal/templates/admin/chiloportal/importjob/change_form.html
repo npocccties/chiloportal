@@ -2,3 +2,19 @@
 {% block extrahead %}{{ block.super }}
 {% if auto_refresh %}<meta http-equiv="refresh" content="3">{% endif %}
 {% endblock %}
+{% block form_top %}
+{% if moodle_scope == "all" %}
+<p class="help">全体管理者は、どの URL のバッジでも取り込めます。</p>
+{% elif moodle_scope == "assigned" %}
+<div class="help">
+  {% if allowed_moodles %}
+  <p>次の Moodle のバッジを取り込めます（担当機関に割り当てられた Moodle）。</p>
+  <ul>
+    {% for moodle in allowed_moodles %}<li>{{ moodle.name }}（{{ moodle.url }}）</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>取り込める Moodle がまだありません。全体管理者に、担当機関への Moodle の割り当てを頼んでください。</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

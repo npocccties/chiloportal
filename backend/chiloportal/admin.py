@@ -21,6 +21,7 @@ from django.db import models as django_models
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import redirect
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -183,7 +184,7 @@ class WisdomBadgesAdmin(IssuerScoped):
     ]
     readonly_fields = ["issuer", "published_at", "image_preview", *moodle_fields]
     list_display = [
-        "name", "status", "portal_category", "label_names", "issuer", "published_at", "issuer_name", "import_excluded",
+        "name", "status", "portal_category", "label_names", "issuer", "published_at", "issuer_name", "excluded_mark",
     ]
     list_display_links = ["name"]
     list_filter = ["status", UnmappedFilter, "issuer", "portal_category", "labels", "import_excluded"]
@@ -271,6 +272,10 @@ class WisdomBadgesAdmin(IssuerScoped):
                 self.log_change(request, badge, "ポータル非表示にしました。")
                 hidden += 1
         self.message_user(request, f"{hidden} 件のバッジをポータル非表示にしました。", messages.SUCCESS)
+
+    @admin.display(description="取り込み対象から除外", ordering="import_excluded")
+    def excluded_mark(self, obj):
+        return check_mark(obj.import_excluded)
 
     @admin.action(description="選んだバッジを Moodle から取り込み直す")
     def reimport(self, request, queryset):
@@ -376,6 +381,13 @@ class LearningContentInline(admin.TabularInline):
 
     def has_delete_permission(self, request, obj=None):
         return self._allowed(request, obj)
+
+
+def check_mark(value):
+    """一覧で、当てはまるときだけ ✓ を出す（当てはまらないときは空欄。✖ だと「だめ」に見えるため）。"""
+    if not value:
+        return ""
+    return format_html('<img src="{}" alt="はい">', static("admin/img/icon-yes.svg"))
 
 
 def image_tag(field, size=160):
@@ -876,10 +888,14 @@ class PostAdmin(IssuerScoped):
     """全体管理者はすべてのお知らせを、機関管理者は担当機関のお知らせだけを扱う。全体向け（機関が空）は全体管理者だけ。"""
 
     form = PostForm
-    list_display = ["title", "issuer_or_all", "published_on", "is_draft", "updated_at"]
+    list_display = ["title", "issuer_or_all", "published_on", "draft_mark", "updated_at"]
     list_filter = ["is_draft", "issuer"]
     search_fields = ["title", "slug", "body"]
     date_hierarchy = "published_on"
+
+    @admin.display(description="下書き", ordering="is_draft")
+    def draft_mark(self, obj):
+        return check_mark(obj.is_draft)
 
     @admin.display(description="対象", ordering="issuer__name")
     def issuer_or_all(self, obj):
@@ -1148,6 +1164,18 @@ class ImportJobAdmin(admin.ModelAdmin):
     def response_add(self, request, obj, post_url_continue=None):
         # 依頼したら、進み具合と結果の画面を開く
         return redirect("admin:chiloportal_importjob_change", obj.pk)
+
+    def add_view(self, request, form_url="", extra_context=None):
+        # 取り込める Moodle を、画面の上に出す（機関管理者は、担当機関に割り当てた Moodle だけ）
+        extra_context = extra_context or {}
+        if is_overall_admin(request.user):
+            extra_context["moodle_scope"] = "all"
+        else:
+            extra_context["moodle_scope"] = "assigned"
+            extra_context["allowed_moodles"] = (
+                models.Moodle.objects.filter(issuers__admins=request.user).distinct().order_by("name", "pk")
+            )
+        return super().add_view(request, form_url, extra_context)
 
     def change_view(self, request, object_id, form_url="", extra_context=None):
         job = self.get_object(request, object_id)

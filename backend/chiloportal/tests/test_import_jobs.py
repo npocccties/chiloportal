@@ -191,9 +191,10 @@ class ImportAdminTest(ShibbolethLoginMixin, ImportTestCase):
         changelist = reverse("admin:chiloportal_wisdombadges_changelist")
         self.client.post(changelist, {"action": "exclude_from_import", "_selected_action": [badge.pk]})
         self.assertTrue(WisdomBadges.objects.get(pk=badge.pk).import_excluded)
-        # 除外しているかは、一覧の列とバッジの画面で分かる
+        # 除外しているかは、一覧の列（除外しているときだけ ✓）とバッジの画面で分かる
         response = self.client.get(changelist)
-        self.assertContains(response, "column-import_excluded")
+        self.assertContains(response, "column-excluded_mark")
+        self.assertContains(response, 'alt="はい"')
         response = self.client.get(reverse("admin:chiloportal_wisdombadges_change", args=[badge.pk]))
         self.assertIs(response.context["adminform"].form["import_excluded"].value(), True)
         self.client.post(changelist, {"action": "include_in_import", "_selected_action": [badge.pk]})
@@ -201,6 +202,17 @@ class ImportAdminTest(ShibbolethLoginMixin, ImportTestCase):
         self.client.post(changelist, {"action": "reimport", "_selected_action": [badge.pk]})
         job = ImportJob.objects.get(kind=ImportJob.Kind.REIMPORT)
         self.assertEqual((job.created_by, job.items.get().url), (self.issuer_admin, badge.badge_class_id))
+
+    def test_add_form_shows_importable_moodles(self):
+        self.login(self.issuer_admin)
+        response = self.client.get(reverse("admin:chiloportal_importjob_add"))
+        self.assertContains(response, "テスト Moodle（https://moodle.example.org/）")
+        self.login(self.other_admin)
+        response = self.client.get(reverse("admin:chiloportal_importjob_add"))
+        self.assertContains(response, "取り込める Moodle がまだありません")
+        self.login(self.overall)
+        response = self.client.get(reverse("admin:chiloportal_importjob_add"))
+        self.assertContains(response, "どの URL のバッジでも取り込めます")
 
     def test_moodle_admin_is_overall_only(self):
         self.login(self.issuer_admin)
