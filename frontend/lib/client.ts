@@ -45,3 +45,7 @@ export async function getErrorProps(
     statusCode: 500,
   };
 }
+
+/** API が 404 を返したか否か（お知らせ・固定ページがないとき） */
+export const isNotFound = (e: unknown): boolean =>
+  e instanceof HTTPError && e.response.status === 404;

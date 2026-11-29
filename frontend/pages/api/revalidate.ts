@@ -1,18 +1,20 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { client } from "lib/client";
 import { REVALIDATE_SECRET } from "lib/env";
-import { readMarkdowns } from "lib/markdown";
 
 /**
  * 管理画面で保存したときに、バックエンドから呼ばれてページを作り直す（オンデマンド再生成）。
  *
  * POST /api/revalidate
  * Authorization: Bearer <REVALIDATE_SECRET>
- * { "issuer_ids": [1, 2] }
+ * { "issuer_ids": [1, 2], "paths": ["/posts/20260401-01"], "all": true }
  *
- * 指定した機関のページ（/issuers/番号）と、その機関のお知らせのページを作り直す。
+ * - issuer_ids：機関のページ（/issuers/番号）と、その機関のお知らせのページ
+ * - paths：指定した URL のページ
+ * - all：前もって作るすべてのページ（メニュー・フッターを変えたとき）
  */
-type Body = { issuer_ids?: unknown };
+type Body = { issuer_ids?: unknown; paths?: unknown; all?: unknown };
 
 type Result = { revalidated: string[]; failed: string[] };
 
@@ -28,18 +30,52 @@ function authorized(req: NextApiRequest): boolean {
   );
 }
 
-/** 同時に作り直すページの数（カテゴリの保存では全機関のページを作り直すので、並べて速くする） */
+/** 同時に作り直すページの数（すべてのページを作り直すときに、並べて速くする） */
 const CONCURRENCY = 4;
+
+const isIssuerIds = (value: unknown): value is number[] =>
+  Array.isArray(value) &&
+  value.every((id) => Number.isSafeInteger(id) && id > 0);
+
+/** ポータルの中のパスか否か（/ から始まり、// や .. を含まない） */
+const isPaths = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.every(
+    (path) =>
+      typeof path === "string" &&
+      path.length <= 512 &&
+      /^\/[\w\-/]*$/.test(path) &&
+      !path.includes("//"),
+  );
 
 async function pathsOfIssuer(issuerId: number): Promise<string[]> {
   const paths = [`/issuers/${issuerId}`];
-  const posts = await readMarkdowns({ type: "post", sort: false, issuerId });
-  if (!(posts instanceof Error)) {
-    for (const post of posts) {
-      paths.push(`/issuers/${issuerId}/posts/${post.data.matter.slug}`);
-    }
+  const posts = await client.posts.list
+    .$get({ query: { issuer_id: issuerId } })
+    .catch(() => []);
+  for (const post of posts) {
+    paths.push(`/issuers/${issuerId}/posts/${post.slug}`);
   }
   return paths;
+}
+
+/** 前もって作るすべてのページ */
+async function allPaths(): Promise<string[]> {
+  const [posts, pages, issuers] = await Promise.all([
+    client.posts.list.$get().catch(() => []),
+    client.pages.list.$get().catch(() => []),
+    client.issuer.list.$get().catch(() => []),
+  ]);
+  const issuerPaths = await Promise.all(
+    issuers.map((issuer) => pathsOfIssuer(issuer.issuer_id)),
+  );
+  return [
+    "/",
+    "/posts",
+    ...posts.map((post) => `/posts/${post.slug}`),
+    ...pages.map((page) => `/${page.slug}`),
+    ...issuerPaths.flat(),
+  ];
 }
 
 export default async function handler(
@@ -51,26 +87,32 @@ export default async function handler(
     return res.status(405).send("405 Method Not Allowed");
   }
   if (!authorized(req)) return res.status(401).send("401 Unauthorized");
-  const { issuer_ids: issuerIds } = (req.body ?? {}) as Body;
-  if (
-    !Array.isArray(issuerIds) ||
-    !issuerIds.every((id) => Number.isSafeInteger(id) && id > 0)
-  ) {
+  const {
+    issuer_ids: issuerIds = [],
+    paths = [],
+    all = false,
+  } = (req.body ?? {}) as Body;
+  if (!isIssuerIds(issuerIds) || !isPaths(paths) || typeof all !== "boolean") {
     return res.status(400).send("400 Bad Request");
   }
   const result: Result = { revalidated: [], failed: [] };
-  const queue = (
-    await Promise.all(
-      [...new Set(issuerIds as number[])].map((id) => pathsOfIssuer(id)),
-    )
-  ).flat();
+  const targets = all
+    ? await allPaths()
+    : [
+        ...paths,
+        ...(
+          await Promise.all(
+            [...new Set(issuerIds)].map((id) => pathsOfIssuer(id)),
+          )
+        ).flat(),
+      ];
+  const queue = [...new Set(targets)];
   const worker = async () => {
     for (let path = queue.shift(); path; path = queue.shift()) {
       try {
         await res.revalidate(path);
         result.revalidated.push(path);
       } catch {
-        // ページのない機関（contents に設定がないなど）は作り直せないので、失敗として返す
         result.failed.push(path);
       }
     }

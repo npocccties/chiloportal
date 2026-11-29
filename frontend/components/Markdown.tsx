@@ -2,7 +2,10 @@ import Image from "next/image";
 import { MDXRemote } from "next-mdx-remote";
 import { MDXRemoteSerializeResult } from "next-mdx-remote";
 
-type Props = MDXRemoteSerializeResult;
+type Props = MDXRemoteSerializeResult & {
+  /** リンクを開く先（ダッシュボードの案内は新しいタブで開く） */
+  linkTarget?: "_blank";
+};
 
 const components = {
   img: (props: Pick<React.ImgHTMLAttributes<HTMLImageElement>, "src">) => {
@@ -18,11 +21,27 @@ const components = {
       */
       return <img alt="" {...props} />;
     } catch {
+      // 管理画面でアップロードした画像（/media/）は public にないので、画像最適化の対象にできない
+      if (props.src.startsWith("/media/")) return <img alt="" {...props} />;
       return <Image alt="" {...props} src={props.src} />;
     }
   },
 };
 
-export default function Markdown(props: Props) {
-  return <MDXRemote {...props} components={components} />;
+export default function Markdown({ linkTarget, ...props }: Props) {
+  return (
+    <MDXRemote
+      {...props}
+      components={
+        linkTarget
+          ? {
+              ...components,
+              a: (anchor: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+                <a {...anchor} target={linkTarget} />
+              ),
+            }
+          : components
+      }
+    />
+  );
 }

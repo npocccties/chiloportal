@@ -12,7 +12,6 @@ import CriteriaVideo from "public/criteria-video.svg";
 import CriteriaTest from "public/criteria-test.svg";
 import CriteriaSurvey from "public/criteria-survey.svg";
 import CriteriaLesson from "public/criteria-lesson.svg";
-import { getImageUrl } from "lib/issuer";
 import Category from "public/category.svg";
 import BadgeMarks from "components/BadgeMarks";
 
@@ -29,7 +28,7 @@ export default function WisdomBadges({
     }, 3000);
   };
   const { open, onOpen, onClose } = useDialog();
-  const url = getImageUrl(wisdomBadges.issuer_url);
+  const url = wisdomBadges.issuer_logo ?? "/issuer.svg";
 
   return (
     <Container

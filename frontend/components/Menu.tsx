@@ -7,7 +7,7 @@ import {
 import { Icon } from "@iconify/react";
 import Fallback from "components/Fallback";
 import { pagesPath } from "lib/$path";
-import contents from "lib/contents";
+import { useMenu, menuHref, isExternal } from "lib/site";
 import useIssuers from "lib/use-issuers";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -26,6 +26,7 @@ function Menu({ open, onClose }: Props) {
     };
   });
   const { data: issuers, error: issuersError } = useIssuers();
+  const menu = useMenu();
   const id = useId();
   return (
     <Transition appear show={open} as={Fragment}>
@@ -136,13 +137,14 @@ function Menu({ open, onClose }: Props) {
                 </li>
               </ul>
               <ul className="space-y-1">
-                {contents.map((content) => (
-                  <li key={content.slug}>
+                {menu.map((item, index) => (
+                  <li key={index}>
                     <Link
                       className="jumpu-text-button font-bold w-full text-gray-700 hover:bg-gray-100"
-                      href={pagesPath._slug(content.slug).$url()}
+                      href={menuHref(item)}
+                      target={isExternal(item) ? "_blank" : undefined}
                     >
-                      {content.title}
+                      {item.title}
                     </Link>
                   </li>
                 ))}

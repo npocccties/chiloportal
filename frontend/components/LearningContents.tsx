@@ -1,10 +1,10 @@
 import clsx from "clsx";
 import Link from "next/link";
-import { Config } from "schemas";
+import { LearningContent } from "api/@types";
 
 type Props = {
   className?: string;
-  learningContents: Exclude<Config["learningContents"], undefined>;
+  learningContents: LearningContent[];
 };
 
 export default function LearningContents(props: Props) {

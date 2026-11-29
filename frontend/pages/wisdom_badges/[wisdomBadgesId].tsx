@@ -6,6 +6,7 @@ import { client, getErrorProps } from "lib/client";
 import title from "lib/title";
 import { BadgeDetail1, BadgeDetail2 } from "api/@types";
 import Template from "templates/WisdomBadges";
+import { withLayoutProps } from "lib/site";
 
 export type Context = {
   params: { wisdomBadgesId: string };
@@ -22,7 +23,7 @@ export type Props = {
   knowledgeBadgesList: BadgeDetail2[];
 };
 
-export async function getServerSideProps({
+export const getServerSideProps = withLayoutProps(async function ({
   params: { wisdomBadgesId },
   res,
 }: Context): Promise<GetServerSidePropsResult<ErrorProps | Props>> {
@@ -62,7 +63,7 @@ export async function getServerSideProps({
     }
     return { props: errorProps };
   }
-}
+});
 
 export default function Page(props: ErrorProps | Props) {
   if ("statusCode" in props) return <Error {...props} />;

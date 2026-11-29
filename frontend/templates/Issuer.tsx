@@ -7,7 +7,6 @@ import Breadcrumbs from "components/Breadcrumbs";
 import Image from "next/image";
 import LearningContents from "components/LearningContents";
 import PostLink from "components/PostLink";
-import { getImageUrl } from "lib/issuer";
 
 export default function Issuer({
   issuerBadgesCount,
@@ -15,10 +14,7 @@ export default function Issuer({
   portalCategoryBadgesCounts,
   issuer,
   posts,
-  backgroundImage,
-  learningContents,
 }: Props) {
-  const url = getImageUrl(issuer.url);
   return (
     <>
       <Breadcrumbs
@@ -27,11 +23,14 @@ export default function Issuer({
         leaf={issuer.name}
       />
       <div className="relative h-72 w-full">
-        <Image
-          className="object-cover"
-          src={backgroundImage ?? "/issuer-background-image-placeholder.png"}
+        {/* eslint-disable-next-line @next/next/no-img-element -- 管理画面でアップロードした画像（/media/）は画像最適化の対象にできない */}
+        <img
+          className="absolute inset-0 size-full object-cover"
+          src={
+            issuer.background_image ??
+            "/issuer-background-image-placeholder.png"
+          }
           alt=""
-          fill
         />
       </div>
       <Container className="relative">
@@ -41,15 +40,13 @@ export default function Issuer({
         NOTE: 事前に許可したホスト以外画像最適化の対象にできない
         See Also: https://nextjs.org/docs/messages/next-image-unconfigured-host
       */}
-          {typeof url === "string" && (
-            <img
-              className="rounded-xl bg-white object-contain size-20 p-2 md:size-40 md:p-4"
-              src={url}
-              width={160}
-              height={160}
-              alt=""
-            />
-          )}
+          <img
+            className="rounded-xl bg-white object-contain size-20 p-2 md:size-40 md:p-4"
+            src={issuer.logo ?? "/issuer.svg"}
+            width={160}
+            height={160}
+            alt=""
+          />
           <h1 className="text-xl md:text-3xl font-bold pb-0 md:pb-2 md:pl-4">
             {issuer.name}
           </h1>
@@ -135,7 +132,9 @@ export default function Issuer({
               </span>
               {issuer.name}のコンテンツ
             </h2>
-            <LearningContents learningContents={learningContents} />
+            <LearningContents
+              learningContents={issuer.learning_contents ?? []}
+            />
           </section>
         </div>
       </Container>

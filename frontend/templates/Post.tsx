@@ -3,13 +3,12 @@ import Container from "components/Container";
 import Markdown from "components/Markdown";
 import { pagesPath } from "lib/$path";
 import { MDXRemoteSerializeResult } from "next-mdx-remote";
-import { Post as PostSchema } from "schemas";
-import { Issuer } from "api/@types";
+import { Issuer, PostSummary } from "api/@types";
 
 type Props = {
   issuer?: Issuer;
   source: MDXRemoteSerializeResult;
-  matter: PostSchema;
+  matter: PostSummary;
 };
 
 function Post({ issuer, source, matter }: Props) {

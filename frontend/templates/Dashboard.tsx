@@ -1,6 +1,7 @@
 import { Icon } from "@iconify/react";
 import Breadcrumbs from "components/Breadcrumbs";
 import Container from "components/Container";
+import Markdown from "components/Markdown";
 import CurrentCourse from "components/CurrentCourse";
 import EarnedBadge from "components/EarnedBadge";
 import { pagesPath } from "lib/$path";
@@ -146,7 +147,7 @@ function Content({
   tab,
   currentCourses,
   earnedBadges,
-}: Omit<Props, "errorCode" | "posts">) {
+}: Omit<Props, "errorCode" | "posts" | "sections">) {
   const { data, isLoading } = useUserAttributes();
   if (!data && !isLoading)
     return (
@@ -173,6 +174,7 @@ function Dashboard({
   earnedBadges,
   errorCode,
   posts,
+  sections,
 }: Props) {
   const { data } = useUserAttributes();
   return (
@@ -261,21 +263,14 @@ function Dashboard({
             </ul>
           </div>
         </section>
-        <section>
-          <h2 className="text-xl font-bold mb-1">マニュアル</h2>
-          <ul className="list-disc ml-8 space-y-1 text-gray-700 underline">
-            <li>
-              <a href="https://help.o3edu.jp/lllp" target="_blank">
-                OZONE_EDUマニュアル
-              </a>
-            </li>
-            <li>
-              <a href="https://help.o3edu.jp/wallet" target="_blank">
-                バッジウォレットマニュアル
-              </a>
-            </li>
-          </ul>
-        </section>
+        {sections.map((section, index) => (
+          <section key={index}>
+            <h2 className="text-xl font-bold mb-1">{section.heading}</h2>
+            <div className="text-gray-700 [&_ul]:list-disc [&_ul]:ml-8 [&_ul]:space-y-1 [&_ul]:underline [&_p]:mb-1">
+              <Markdown {...section.source} linkTarget="_blank" />
+            </div>
+          </section>
+        ))}
         <a
           href={NEXT_PUBLIC_BADGE_ANALYSIS_URL}
           target="_blank"

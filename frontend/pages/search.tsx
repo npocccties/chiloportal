@@ -6,6 +6,7 @@ import Template from "templates/Search";
 import title from "lib/title";
 import parsePageQuery from "lib/parse-page-query";
 import { Sort, parseSortQuery } from "lib/sort";
+import { withLayoutProps } from "lib/site";
 
 export type Query = { q?: string; p?: string; sort?: Sort };
 
@@ -25,7 +26,7 @@ export type Props = {
   > | null;
 };
 
-export async function getServerSideProps({
+export const getServerSideProps = withLayoutProps(async function ({
   query: { q = "", p, sort },
 }: Context): Promise<GetServerSidePropsResult<ErrorProps | Props>> {
   try {
@@ -47,7 +48,7 @@ export async function getServerSideProps({
   } catch (e) {
     return { props: await getErrorProps(e) };
   }
-}
+});
 
 export default function Page(props: ErrorProps | Props) {
   if ("statusCode" in props) return <Error {...props} />;

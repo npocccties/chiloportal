@@ -2,8 +2,10 @@ import { GetStaticPropsResult } from "next";
 import Error from "next/error";
 import Head from "next/head";
 import Template from "templates/Posts";
-import { readMarkdowns, Markdown } from "lib/markdown";
-import { Post } from "schemas";
+import { PostSummary } from "api/@types";
+import { client } from "lib/client";
+import { REVALIDATE_INTERVAL_SECONDS } from "lib/env";
+import { withLayoutProps } from "lib/site";
 import title from "lib/title";
 
 type ErrorProps = {
@@ -12,20 +14,22 @@ type ErrorProps = {
 };
 
 export type Props = {
-  posts: Markdown<Post>["data"]["matter"][];
+  posts: PostSummary[];
 };
 
-export async function getStaticProps(): Promise<
-  GetStaticPropsResult<ErrorProps | Props>
-> {
-  const markdowns = await readMarkdowns({ type: "post", sort: true });
-  if (markdowns instanceof globalThis.Error)
-    return { props: { title: markdowns.message, statusCode: 500 } };
-  const matters = markdowns.map((markdown) => markdown.data.matter);
-  return {
-    props: { posts: matters },
-  };
-}
+export const getStaticProps = withLayoutProps(
+  async (): Promise<GetStaticPropsResult<ErrorProps | Props>> => {
+    try {
+      const posts = await client.posts.list.$get();
+      return { props: { posts }, revalidate: REVALIDATE_INTERVAL_SECONDS };
+    } catch {
+      return {
+        props: { title: "Internal Server Error", statusCode: 500 },
+        revalidate: REVALIDATE_INTERVAL_SECONDS,
+      };
+    }
+  },
+);
 
 export default function Page(props: ErrorProps | Props) {
   if ("statusCode" in props) return <Error {...props} />;
