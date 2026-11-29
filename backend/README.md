@@ -250,7 +250,7 @@ sh server_import_contents.sh --logo-path {機関のロゴのパス}
 * 以前のフロントエンドは、`contents/` にマークダウン（または YAML）が1つもないと、代わりに `frontend/examples/` のものを表示していました。そうした環境では、更新前の版から `examples/` を取り出して `--examples` で指定します（新しい版では `examples/` は消えています）。`examples/` を書き換えていた場合は、取り出したフォルダに書き換えたファイルを上書きしてから指定してください
    ```
    mkdir -p /tmp/old-examples
-   git archive {更新前のコミット} frontend/examples | tar x -C /tmp/old-examples
+   git -C .. archive {更新前のコミット} frontend/examples | tar x -C /tmp/old-examples
    sh server_import_contents.sh --examples /tmp/old-examples/frontend/examples --logo-path {機関のロゴのパス}
    ```
 * 何度実行しても同じ結果になります（`contents/` の内容で上書きし直します）。`contents/` にないお知らせなどは消しません

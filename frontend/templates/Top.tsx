@@ -9,6 +9,31 @@ import Markdown from "components/Markdown";
 const buttonClassName =
   "jumpu-button bg-[#343d5e] text-white text-base md:text-xl font-bold w-80 md:w-96 py-[1em] rounded-full border-[3px] border-white relative inline-flex items-center justify-center";
 
+/**
+ * トップページの文章（Markdown）の書式。背景の上で読めるよう白い文字にし、中央に寄せる。
+ * リンクと段落の見た目は、以前のトップの欄（リンクを並べる使い方）と同じにする。
+ */
+const bodyClassName = [
+  "text-sm text-white",
+  "[&_a]:underline [&_a]:underline-offset-4 [&_p]:mb-2",
+  "[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-6 [&_h1]:mb-3",
+  "[&_h2]:text-xl [&_h2]:font-bold [&_h2]:mt-5 [&_h2]:mb-2",
+  "[&_h3]:text-base [&_h3]:font-bold [&_h3]:mt-4 [&_h3]:mb-2",
+  "[&_h4]:font-bold [&_h5]:font-bold [&_h6]:font-bold",
+  "[&_ul]:list-disc [&_ul]:list-inside [&_ul]:mb-2",
+  "[&_ol]:list-decimal [&_ol]:list-inside [&_ol]:mb-2",
+  "[&_li_ul]:mb-0 [&_li_ol]:mb-0 [&_.contains-task-list]:list-none",
+  "[&_blockquote]:inline-block [&_blockquote]:border-l-4 [&_blockquote]:border-white/60 [&_blockquote]:pl-4 [&_blockquote]:mb-2",
+  "[&_code]:bg-white/20 [&_code]:rounded-sm [&_code]:px-1",
+  "[&_pre]:inline-block [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:text-left [&_pre]:bg-black/40 [&_pre]:rounded-md [&_pre]:p-4 [&_pre]:mb-2",
+  "[&_pre_code]:bg-transparent [&_pre_code]:p-0",
+  "[&_table]:mx-auto [&_table]:mb-2 [&_table]:text-left",
+  "[&_th]:border [&_th]:border-white/60 [&_th]:px-3 [&_th]:py-1",
+  "[&_td]:border [&_td]:border-white/60 [&_td]:px-3 [&_td]:py-1",
+  "[&_img]:mx-auto [&_img]:max-w-full [&_img]:h-auto [&_img]:max-h-80 [&_img]:mb-2",
+  "[&_hr]:my-4 [&_hr]:border-white/60",
+].join(" ");
+
 function ButtonContent({ label }: { label: string }) {
   return (
     <>
@@ -61,7 +86,7 @@ export default function Top({ buttons, source, banners }: Props) {
         </div>
       )}
       {source && (
-        <div className="text-sm text-white [&_a]:underline [&_a]:underline-offset-4 [&_p]:mb-2">
+        <div className={bodyClassName}>
           <Markdown {...source} />
         </div>
       )}
