@@ -119,9 +119,17 @@ Reactコンポーネント。
 
 例外クラスを定義。
 
+#### backend/chiloportal/importer.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/importer.py))
+
+バッジの取り込みの本体（Moodle のバッジの JSON からバッジ・スタンプ・クライテリアを登録する）と、管理画面からの取り込みの依頼・処理を定義。
+
 #### backend/chiloportal/management/commands/import_badge.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/management/commands/import_badge.py))
 
-バッジのインポートコマンドを定義。
+バッジを1つ取り込むコマンドを定義（本体は importer.py）。
+
+#### backend/chiloportal/management/commands/import_worker.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/management/commands/import_worker.py))
+
+管理画面からの取り込みの依頼を順に処理するコマンドを定義（取り込みのコンテナ `worker` で動かす）。
 
 #### backend/chiloportal/models.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/models.py))
 
