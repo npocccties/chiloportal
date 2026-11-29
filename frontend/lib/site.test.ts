@@ -121,11 +121,8 @@ describe("menuHref", () => {
     expect(
       menuHref({ title: "リンク", slug: null, url: "https://example.org/" }),
     ).toBe("https://example.org/");
-    expect(
-      menuHref({ title: "ページ", slug: "contact", url: null }),
-    ).toMatchObject({
-      pathname: "/[slug]",
-      query: { slug: "contact" },
-    });
+    expect(menuHref({ title: "ページ", slug: "contact", url: null })).toBe(
+      "/contact",
+    );
   });
 });

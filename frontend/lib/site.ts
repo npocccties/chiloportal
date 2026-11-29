@@ -3,7 +3,6 @@ import { createContext, useContext } from "react";
 import useSWRImmutable from "swr/immutable";
 import { MenuItem, Site } from "api/@types";
 import { client } from "lib/client";
-import { pagesPath } from "lib/$path";
 
 /** すべてのページに共通の情報（メニュー・フッター） */
 export type LayoutProps = { menu: MenuItem[] };
@@ -118,7 +117,8 @@ export function useMenu(): MenuItem[] {
 /** メニュー・フッターの項目のリンク先（固定ページか外部リンク） */
 export function menuHref(item: MenuItem): LinkProps["href"] {
   if (item.url) return item.url;
-  return pagesPath._slug(item.slug ?? "").$url();
+  // 固定ページの URL は /slug（lib/$path は生成するファイルで、テストのときにないことがあるので使わない）
+  return `/${encodeURIComponent(item.slug ?? "")}`;
 }
 
 /** ポータルの外へのリンクか否か（新しいタブで開く）。/ から始まるパスはポータルの中 */
