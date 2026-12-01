@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from django import forms
 from django.contrib import admin, messages
-from django.contrib.admin.widgets import FilteredSelectMultiple
+from django.contrib.admin.widgets import AdminTimeWidget, FilteredSelectMultiple
 from django.contrib.auth import admin as auth_admin  # noqa: F401  先に読み込んで、ユーザー・グループの画面を登録させる
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -1005,6 +1005,13 @@ class MoodleForm(forms.ModelForm):
     class Meta:
         model = models.Moodle
         fields = ["name", "url", "issuers", "sync_enabled", "sync_time", "new_badges"]
+        # 問い合わせは分の単位なので、時刻は「時:分」で出す
+        widgets = {"sync_time": AdminTimeWidget(format="%H:%M")}
+
+    def clean_sync_time(self):
+        # 「現在」のボタンは秒まで入れるので、秒を落とす
+        value = self.cleaned_data.get("sync_time")
+        return value.replace(second=0, microsecond=0) if value else value
 
     def clean(self):
         from . import tokens
@@ -1176,7 +1183,8 @@ class MoodleBadgeAdmin(admin.ModelAdmin):
     """Moodle に問い合わせて分かったバッジ。候補を選んで取り込む。機関管理者は、担当機関に割り当てた Moodle のものだけを見る。"""
 
     list_display = ["name", "moodle", "status", "course_name", "version", "wisdom_mark", "imported", "updated_at"]
-    list_filter = [MoodleBadgeShowFilter, "moodle", "status"]
+    # Moodle の絞り込みには、その人が見られるバッジの Moodle だけを出す（機関管理者に、ほかの Moodle の名前を見せない）
+    list_filter = [MoodleBadgeShowFilter, ("moodle", admin.RelatedOnlyFieldListFilter), "status"]
     list_select_related = ["moodle", "wisdom_badge"]
     search_fields = ["name", "course_name", "version"]
     actions = ["import_badges"]

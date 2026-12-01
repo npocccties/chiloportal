@@ -446,6 +446,14 @@ class MoodleAdminTest(ShibbolethLoginMixin, SyncTestCase):
         self.moodle.refresh_from_db()
         self.assertEqual(tokens.decrypt(self.moodle.token), "new-token-abcd")
 
+    def test_sync_time_is_minutes(self):
+        self.login(self.overall)
+        url = reverse("admin:chiloportal_moodle_change", args=[self.moodle.pk])
+        self.client.post(url, self.form_data(sync_time="10:01:21"))
+        self.moodle.refresh_from_db()
+        self.assertEqual(self.moodle.sync_time, datetime.time(10, 1))
+        self.assertContains(self.client.get(url), 'value="10:01"')
+
     def test_sync_needs_token_and_key(self):
         self.login(self.overall)
         url = reverse("admin:chiloportal_moodle_change", args=[self.moodle.pk])
@@ -496,6 +504,7 @@ class MoodleAdminTest(ShibbolethLoginMixin, SyncTestCase):
         self.assertContains(response, "バッジ 41")
         self.assertNotContains(response, "バッジ 36")  # スタンプは候補に出ない
         self.assertNotContains(response, "ほかのバッジ")  # 担当機関に割り当てていない Moodle
+        self.assertNotContains(response, "ほかの Moodle")  # 絞り込みにも、その Moodle の名前を出さない
         self.assertContains(self.client.get(changelist + "?show=all"), "バッジ 36")
         row = MoodleBadge.objects.get(moodle_badge_id=41)
         self.client.post(changelist, {"action": "import_badges", "_selected_action": [row.pk]})
