@@ -197,6 +197,17 @@ class FetchTest(SyncTestCase):
         self.assertTrue(self.moodle.last_sync_ok)
         self.assertIn("バッジ 5 件", self.moodle.last_sync_message)
 
+    def test_failed_sync_summary(self):
+        from django.contrib import admin
+
+        from ..admin import ImportJobAdmin
+
+        with mock.patch.object(moodle_sync.requests, "post", side_effect=requests.exceptions.ConnectionError()):
+            job = moodle_sync.queue_sync(self.moodle)
+            importer.process_job(job)
+        job.refresh_from_db()
+        self.assertEqual(ImportJobAdmin(ImportJob, admin.site).summary(job), "失敗：Moodle に接続できませんでした。（ConnectionError）")
+
     def assert_sync_fails(self, response, expected):
         badge = self.import_badge()
         with mock.patch.object(moodle_sync.requests, "post", return_value=response):
@@ -462,9 +473,15 @@ class MoodleAdminTest(ShibbolethLoginMixin, SyncTestCase):
         # 問い合わせの結果が、一覧と取り込みの画面に出る
         with mock.patch.object(moodle_sync.requests, "post", side_effect=FakeMoodle(moodle_list())):
             importer.process_job(ImportJob.objects.get(kind=ImportJob.Kind.SYNC))
-        self.assertContains(self.client.get(changelist), "成功：バッジ 5 件を受け取りました")
+        page = self.client.get(changelist)
+        self.assertContains(page, "成功：バッジ 5 件を受け取りました")
+        # 取り込める候補の数と、候補の一覧へのリンク
+        self.assertContains(page, f'?moodle__id__exact={self.moodle.pk}">1 件</a>')
+        # 取り込む行がなくても、問い合わせの依頼の画面に結果が出る
         job = ImportJob.objects.get(kind=ImportJob.Kind.SYNC)
-        self.assertContains(self.client.get(reverse("admin:chiloportal_importjob_change", args=[job.pk])), "Moodle への問い合わせ")
+        self.assertFalse(job.items.exists())
+        detail = self.client.get(reverse("admin:chiloportal_importjob_change", args=[job.pk]))
+        self.assertContains(detail, "成功：バッジ 5 件を受け取りました。候補 1")
 
     def test_candidates_for_issuer_admin(self):
         other = Moodle.objects.create(name="ほかの Moodle", url="https://other.example.org/")
@@ -483,7 +500,7 @@ class MoodleAdminTest(ShibbolethLoginMixin, SyncTestCase):
         row = MoodleBadge.objects.get(moodle_badge_id=41)
         self.client.post(changelist, {"action": "import_badges", "_selected_action": [row.pk]})
         job = ImportJob.objects.get(kind=ImportJob.Kind.CANDIDATE)
-        self.assertEqual((job.created_by, job.items.get().url), (self.issuer_admin, row.json_url))
+        self.assertEqual((job.created_by, job.items.get().url, job.moodle), (self.issuer_admin, row.json_url, self.moodle))
         importer.process_job(job)
         row.refresh_from_db()
         self.assertIsNotNone(row.wisdom_badge)

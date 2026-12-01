@@ -1040,7 +1040,7 @@ def token_status(moodle):
 class MoodleAdmin(OverallAdminOnly):
     form = MoodleForm
     change_form_template = "admin/chiloportal/moodle/change_form.html"
-    list_display = ["name", "url", "issuer_names", "sync_summary", "last_sync"]
+    list_display = ["name", "url", "issuer_names", "sync_summary", "candidate_count", "last_sync"]
     search_fields = ["name", "url", "issuers__name"]
     filter_horizontal = ["issuers"]
     readonly_fields = ["token_state", "next_sync_at", "last_sync", "badge_list_link"]
@@ -1059,11 +1059,24 @@ class MoodleAdmin(OverallAdminOnly):
     ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("issuers")
+        candidates = Q(
+            badges__is_wisdom=True, badges__status=models.MoodleBadge.Status.ACTIVE, badges__wisdom_badge__isnull=True
+        )
+        return (
+            super()
+            .get_queryset(request)
+            .prefetch_related("issuers")
+            .annotate(candidates=Count("badges", filter=candidates, distinct=True))
+        )
 
     @admin.display(description="使うバッジ発行機関")
     def issuer_names(self, obj):
         return "、".join(str(issuer) for issuer in obj.issuers.all())
+
+    @admin.display(description="取り込める候補", ordering="candidates")
+    def candidate_count(self, obj):
+        url = reverse("admin:chiloportal_moodlebadge_changelist") + f"?moodle__id__exact={obj.pk}"
+        return format_html('<a href="{}">{} 件</a>', url, obj.candidates)
 
     @admin.display(description="トークン")
     def token_state(self, obj):
@@ -1205,8 +1218,15 @@ class MoodleBadgeAdmin(admin.ModelAdmin):
     def import_badges(self, request, queryset):
         from .importer import create_job
 
-        rows = list(queryset.order_by("moodle", "moodle_badge_id"))
-        job = create_job(models.ImportJob.Kind.CANDIDATE, request.user, [(row.json_url, None, "") for row in rows])
+        rows = list(queryset.select_related("moodle").order_by("moodle", "moodle_badge_id"))
+        # 選んだ候補がすべて同じ Moodle のものなら、依頼にその Moodle を記録する（依頼の画面に出す）
+        moodles = {row.moodle for row in rows}
+        job = create_job(
+            models.ImportJob.Kind.CANDIDATE,
+            request.user,
+            [(row.json_url, None, "") for row in rows],
+            moodle=moodles.pop() if len(moodles) == 1 else None,
+        )
         url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
         self.message_user(
             request,
@@ -1342,7 +1362,12 @@ class ImportJobAdmin(admin.ModelAdmin):
 
     @admin.display(description="結果")
     def summary(self, obj):
-        return result_counts(obj)
+        counts = result_counts(obj)
+        if obj.kind != models.ImportJob.Kind.SYNC or obj.status != models.ImportJob.Status.DONE:
+            return counts
+        # Moodle への問い合わせは、受け取った件数や候補の数（または失敗の理由）も出す
+        head = f"失敗：{obj.error}" if obj.error else f"成功：{obj.note}"
+        return head if counts == "－" else f"{head}（{counts}）"
 
     def has_module_permission(self, request):
         return is_overall_admin(request.user) or is_issuer_admin(request.user)

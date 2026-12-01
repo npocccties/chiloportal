@@ -573,14 +573,14 @@ def parse_csv(text):
     return rows
 
 
-def create_job(kind, user, entries, note=""):
+def create_job(kind, user, entries, note="", moodle=None):
     """取り込みの依頼を作る。entries は (URL, カテゴリ, 先に分かったエラー) のリスト。
 
     機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める（取り込み直しも同じ）。
     """
     hosts = allowed_hosts(user)
     with transaction.atomic():
-        job = ImportJob.objects.create(kind=kind, created_by=user, note=note)
+        job = ImportJob.objects.create(kind=kind, created_by=user, note=note, moodle=moodle)
         items = []
         for url, portal_category, error in entries:
             error = error or check_url(url, hosts)
@@ -610,7 +610,7 @@ def process_job(job):
     if job.kind == ImportJob.Kind.SYNC and not job.items.exists() and not job.error:
         # Moodle への問い合わせ。失敗したら取り込む行はなく、理由を job.error に残して終える
         moodle_sync.sync(job)
-        ImportJob.objects.filter(pk=job.pk).update(heartbeat_at=timezone.now(), error=job.error)
+        ImportJob.objects.filter(pk=job.pk).update(heartbeat_at=timezone.now(), error=job.error, note=job.note)
     for item in job.items.filter(result=ImportItem.Result.PENDING).order_by("pk"):
         try:
             outcome = import_url(item.url, item.portal_category, job.created_by)

@@ -958,7 +958,8 @@ class MoodleBadge(models.Model):
         INACTIVE = "inactive", "無効"
         ARCHIVED = "archived", "削除（発行済みのため残っている）"
 
-    moodle = models.ForeignKey(Moodle, models.CASCADE, related_name="badges", verbose_name="Moodle")
+    # (moodle, moodle_badge_id) の一意の制約で引けるので、外部キーの索引は作らない
+    moodle = models.ForeignKey(Moodle, models.CASCADE, related_name="badges", verbose_name="Moodle", db_index=False)
     moodle_badge_id = models.PositiveIntegerField("Moodle のバッジの ID")
     name = models.CharField("名前", max_length=512)
     status = models.CharField("Moodle での状態", max_length=16, choices=Status.choices)
@@ -1026,7 +1027,7 @@ class ImportJob(models.Model):
     # 長く更新されない取り込み中の依頼は、コンテナが止まったものとして待ちに戻す（import_worker）
     heartbeat_at = models.DateTimeField("最後に進んだ日時", null=True, blank=True)
     finished_at = models.DateTimeField("終えた日時", null=True, blank=True)
-    note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名など。")
+    note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名、Moodle への問い合わせの結果など。")
     # Moodle への問い合わせ（定期・今すぐ）の依頼。問い合わせが失敗したときは error に理由を残す
     moodle = models.ForeignKey(
         Moodle, models.SET_NULL, null=True, blank=True, related_name="import_jobs", verbose_name="Moodle", db_index=False

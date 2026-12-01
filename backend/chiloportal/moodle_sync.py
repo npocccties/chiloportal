@@ -252,6 +252,8 @@ def sync(job):
     try:
         badges = fetch_badges(moodle)
         message = apply_badges(moodle, job, badges)
+        # 依頼の画面にも結果を出す（取り込む行がないときに、何もしなかったのか分かるように）
+        job.note = message[:256]
         ok = True
     except AppException as e:
         message = e.describe()
@@ -296,7 +298,7 @@ def queue_sync(moodle, user=None):
     ).first()
     if running is not None:
         return running
-    return ImportJob.objects.create(kind=ImportJob.Kind.SYNC, moodle=moodle, created_by=user, note=moodle.name[:256])
+    return ImportJob.objects.create(kind=ImportJob.Kind.SYNC, moodle=moodle, created_by=user)
 
 
 def queue_due_syncs(now=None):
