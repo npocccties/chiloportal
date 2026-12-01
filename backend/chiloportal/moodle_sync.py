@@ -96,8 +96,8 @@ def call_moodle(moodle, token, limitfrom):
     return body
 
 
-def fetch_badges(moodle):
-    """Moodle のバッジを、すべて受け取る。失敗したら SyncError。"""
+def fetch_badges(moodle, progress=None):
+    """Moodle のバッジを、すべて受け取る。失敗したら SyncError。progress は1回の問い合わせごとに呼ぶ（進んだ印）。"""
     if not moodle.token:
         raise SyncError("トークンが設定されていません。管理画面の「Moodle」でトークンを入れてください。")
     try:
@@ -109,6 +109,8 @@ def fetch_badges(moodle):
     badges, total = [], None
     while True:
         body = call_moodle(moodle, token, len(badges))
+        if progress is not None:
+            progress()
         if total is None:
             total = body["total"]
         elif body["total"] != total:
@@ -131,6 +133,13 @@ def fetch_badges(moodle):
         ):
             raise SyncError(
                 "Moodle の応答に、必要な項目がありません。Moodle のプラグイン（local_chiloportal）を新しくしてください。"
+            )
+        # 取り込むのは、登録した Moodle の、その番号のバッジの JSON だけ（応答の URL でほかのホストに接続させない）
+        key = moodle_badge_key(badge["badge_json_url"])
+        if not belongs_to(moodle, badge["badge_json_url"]) or key[2] != badge["id"]:
+            raise SyncError(
+                "Moodle の応答のバッジの URL が、登録した Moodle のものではありません。登録した URL を確かめてください。",
+                badge["badge_json_url"][:200],
             )
     return badges
 
@@ -173,8 +182,10 @@ def apply_badges(moodle, job, badges):
         raise SyncError(
             "Moodle がバッジを1つも返しませんでした。取り込んだバッジがあるので、設定の誤りとみなして何も変えません。"
         )
-    imported_by_id = {moodle_badge_key(b.badge_class_id)[2]: b for b in imported}
     with transaction.atomic():
+        # 管理画面での公開などと重ならないよう、取り込み済みのバッジを押さえ、今の状態を読み直す
+        imported = list(WisdomBadges.objects.select_for_update().filter(pk__in=[b.pk for b in imported]).order_by("pk"))
+        imported_by_id = {moodle_badge_key(b.badge_class_id)[2]: b for b in imported}
         # 1. 一覧を MoodleBadge に写す（Moodle で消えたものは消す）
         existing = {row.moodle_badge_id: row for row in MoodleBadge.objects.filter(moodle=moodle)}
         rows_by_id = {}
@@ -250,13 +261,16 @@ def sync(job):
         job.error = "Moodle の登録が削除されました。"
         return False
     try:
-        badges = fetch_badges(moodle)
+        # 一覧が大きい・Moodle が遅いときも、取り込み中のまま止まったと見なされないよう、問い合わせごとに印を付ける
+        badges = fetch_badges(
+            moodle, progress=lambda: ImportJob.objects.filter(pk=job.pk).update(heartbeat_at=timezone.now())
+        )
         message = apply_badges(moodle, job, badges)
         # 依頼の画面にも結果を出す（取り込む行がないときに、何もしなかったのか分かるように）
         job.note = message[:256]
         ok = True
     except AppException as e:
-        message = e.describe()
+        message = e.describe()[:2000]
         job.error = message
         ok = False
     except Exception as e:  # 想定外の失敗でも、記録して取り込みのコンテナは動かし続ける
@@ -293,12 +307,15 @@ def record_revision(badge):
 
 def queue_sync(moodle, user=None):
     """問い合わせを依頼する。同じ Moodle の問い合わせが待ち・取り込み中なら、それを返す。"""
-    running = ImportJob.objects.filter(
-        kind=ImportJob.Kind.SYNC, moodle=moodle, status__in=[ImportJob.Status.QUEUED, ImportJob.Status.RUNNING]
-    ).first()
-    if running is not None:
-        return running
-    return ImportJob.objects.create(kind=ImportJob.Kind.SYNC, moodle=moodle, created_by=user)
+    with transaction.atomic():
+        # 同時に押されても二重に作らないよう、Moodle の行を押さえてから確かめる
+        Moodle.objects.select_for_update().filter(pk=moodle.pk).first()
+        running = ImportJob.objects.filter(
+            kind=ImportJob.Kind.SYNC, moodle=moodle, status__in=[ImportJob.Status.QUEUED, ImportJob.Status.RUNNING]
+        ).first()
+        if running is not None:
+            return running
+        return ImportJob.objects.create(kind=ImportJob.Kind.SYNC, moodle=moodle, created_by=user)
 
 
 def queue_due_syncs(now=None):

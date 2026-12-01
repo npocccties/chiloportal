@@ -186,7 +186,18 @@ class NewMoodleJsonTest(ImportTestCase):
 
 class FetchTest(SyncTestCase):
     def test_pages_and_sends_token_in_body(self):
-        job, fake = self.run_sync(moodle_list(), page_size=2)
+        heartbeats = []
+        original = moodle_sync.call_moodle
+
+        def record(*args, **kwargs):
+            heartbeats.append(ImportJob.objects.get(kind=ImportJob.Kind.SYNC).heartbeat_at)
+            return original(*args, **kwargs)
+
+        with mock.patch.object(moodle_sync, "call_moodle", side_effect=record):
+            job, fake = self.run_sync(moodle_list(), page_size=2)
+        # 問い合わせごとに「最後に進んだ日時」を進める（長い問い合わせを、止まったものと見なさない）
+        self.assertEqual(heartbeats[0], None)
+        self.assertTrue(all(heartbeats[1:]))
         self.assertEqual(job.error, "")
         self.assertEqual(len(fake.calls), 3)
         url, data, kwargs = fake.calls[0]
@@ -241,6 +252,17 @@ class FetchTest(SyncTestCase):
         badges = moodle_list()
         del badges[0]["revision"]
         self.assert_sync_fails(self.body({"total": len(badges), "badges": badges}), "プラグイン")
+
+    def test_badge_url_must_belong_to_registered_moodle(self):
+        # 応答のバッジの URL で、ほかのホストに接続させない。番号の食い違いも受け付けない
+        for url in [
+            "https://other.example.org/badges/badge_json.php?id=41",
+            "https://moodle.example.org/badges/badge_json.php?id=40",
+            "https://moodle.example.org/elsewhere/badges/badge_json.php?id=41",
+        ]:
+            badges = moodle_list()
+            badges[-1]["badge_json_url"] = url
+            self.assert_sync_fails(self.body({"total": len(badges), "badges": badges}), "登録した Moodle のものではありません")
 
     def test_incomplete_list(self):
         self.assert_sync_fails(self.body({"total": 10, "badges": moodle_list()}), "最後まで受け取れませんでした")
