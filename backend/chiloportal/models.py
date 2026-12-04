@@ -9,6 +9,8 @@
 # ・models.pyのmanaged = True はそのままにしておいてください。（テストで動的にテーブル作成するため）
 # ・外部キーは PROTECT にする。紐づくデータがあるものは削除できず、管理画面に理由が出る。
 #
+import datetime
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
@@ -504,8 +506,11 @@ class WisdomBadges(models.Model):
     import_excluded = models.BooleanField(
         "取り込み対象から除外",
         default=False,
-        help_text="除外したバッジは、取り込み直しや取り込みで更新しない（ポータルの表示は変わらない）。",
+        help_text="除外したバッジは、取り込み直しや取り込みで更新しない。Moodle で無効・削除されても、ポータルの表示は変わらない。",
     )
+    # 最後に取り込んだときの、Moodle での中身の版（バッジとスタンプの revision から作る。moodle_sync.badge_revision）。
+    # Moodle への問い合わせで違っていたら取り込み直す。空なら、次の問い合わせで一度取り込み直す
+    moodle_revision = models.CharField("Moodle での中身の版", max_length=64, blank=True, editable=False)
 
     class Meta:
         managed = True
@@ -890,6 +895,30 @@ class Moodle(models.Model):
         help_text="この Moodle のバッジを取り込める機関。機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める。",
     )
 
+    class NewBadges(models.TextChoices):
+        CANDIDATES = "candidates", "候補に出すだけ"
+        AUTO_IMPORT = "auto_import", "自動で取り込む"
+
+    # Moodle との連携（プラグイン local_chiloportal に問い合わせる）。トークンは tokens.py で暗号化して置く
+    token = models.TextField("トークン（暗号化）", blank=True, editable=False)
+    sync_enabled = models.BooleanField(
+        "定期の問い合わせ",
+        default=False,
+        help_text="毎日決まった時刻に Moodle に問い合わせ、変わったバッジの取り込み直しと、Moodle で無効・削除されたバッジの非表示を行う。",
+    )
+    sync_time = models.TimeField("問い合わせる時刻", default=datetime.time(4, 0), help_text="毎日この時刻（日本時間）に問い合わせる。")
+    new_badges = models.CharField(
+        "まだ取り込んでいない能力バッジ",
+        max_length=16,
+        choices=NewBadges.choices,
+        default=NewBadges.CANDIDATES,
+        help_text="「候補に出すだけ」は「Moodle のバッジ」の画面に出し、選んで取り込む。「自動で取り込む」は問い合わせのときに取り込む（ポータル非表示で入るので、公開は管理者が行う）。",
+    )
+    next_sync_at = models.DateTimeField("次に問い合わせる日時", null=True, blank=True, editable=False)
+    last_synced_at = models.DateTimeField("最後に問い合わせた日時", null=True, blank=True, editable=False)
+    last_sync_ok = models.BooleanField("最後の問い合わせの成否", null=True, blank=True, editable=False)
+    last_sync_message = models.TextField("最後の問い合わせの結果", blank=True, editable=False)
+
     class Meta:
         managed = True
         db_table = "moodle"
@@ -907,6 +936,63 @@ class Moodle(models.Model):
 
         return normalize_host(self.url)
 
+    def schedule_next_sync(self, now=None):
+        """次に問い合わせる日時を、今より後の最初の「問い合わせる時刻」にする（定期の問い合わせがオフなら空）。"""
+        if not self.sync_enabled:
+            self.next_sync_at = None
+            return
+        now = timezone.localtime(now or timezone.now())
+        candidate = now.replace(hour=self.sync_time.hour, minute=self.sync_time.minute, second=0, microsecond=0)
+        if candidate <= now:
+            candidate = timezone.localtime(candidate + datetime.timedelta(days=1)).replace(
+                hour=self.sync_time.hour, minute=self.sync_time.minute
+            )
+        self.next_sync_at = candidate
+
+
+class MoodleBadge(models.Model):
+    """Moodle に問い合わせて分かったバッジ（Moodle で削除されたものは、次の問い合わせで消える）。"""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "有効"
+        INACTIVE = "inactive", "無効"
+        ARCHIVED = "archived", "削除（発行済みのため残っている）"
+
+    # (moodle, moodle_badge_id) の一意の制約で引けるので、外部キーの索引は作らない
+    moodle = models.ForeignKey(Moodle, models.CASCADE, related_name="badges", verbose_name="Moodle", db_index=False)
+    moodle_badge_id = models.PositiveIntegerField("Moodle のバッジの ID")
+    name = models.CharField("名前", max_length=512)
+    status = models.CharField("Moodle での状態", max_length=16, choices=Status.choices)
+    course_name = models.CharField("コース", max_length=512, blank=True)
+    version = models.CharField("版", max_length=256, blank=True)
+    alignment_count = models.PositiveIntegerField("関連づけの数", default=0)
+    is_wisdom = models.BooleanField("能力バッジ", default=False, help_text="取り込みと同じ判定（JUDGE_BADGE）で決める。")
+    revision = models.CharField("Moodle での中身の版", max_length=64, help_text="バッジ・関連づけ・クライテリアの文が変わると変わる。")
+    json_url = models.TextField("バッジの JSON の URL")
+    wisdom_badge = models.ForeignKey(
+        "WisdomBadges",
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="moodle_badges",
+        verbose_name="取り込んだバッジ",
+        db_index=False,
+    )
+    updated_at = models.DateTimeField("問い合わせた日時", auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "moodle_badge"
+        verbose_name = "Moodle のバッジ"
+        verbose_name_plural = "Moodle のバッジ"
+        ordering = ["moodle", "moodle_badge_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["moodle", "moodle_badge_id"], name="moodle_badge_unique")
+        ]
+
+    def __str__(self):
+        return self.name
+
 
 class ImportJob(models.Model):
     """取り込みの依頼（URL・CSV・取り込み直し）。1件ごとの結果は ImportItem に入る。"""
@@ -915,6 +1001,8 @@ class ImportJob(models.Model):
         URL = "url", "URL"
         CSV = "csv", "CSV"
         REIMPORT = "reimport", "取り込み直し"
+        CANDIDATE = "candidate", "Moodle の候補"
+        SYNC = "sync", "Moodle への問い合わせ"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "待ち"
@@ -939,7 +1027,12 @@ class ImportJob(models.Model):
     # 長く更新されない取り込み中の依頼は、コンテナが止まったものとして待ちに戻す（import_worker）
     heartbeat_at = models.DateTimeField("最後に進んだ日時", null=True, blank=True)
     finished_at = models.DateTimeField("終えた日時", null=True, blank=True)
-    note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名など。")
+    note = models.CharField("メモ", max_length=256, blank=True, help_text="CSV のファイル名、Moodle への問い合わせの結果など。")
+    # Moodle への問い合わせ（定期・今すぐ）の依頼。問い合わせが失敗したときは error に理由を残す
+    moodle = models.ForeignKey(
+        Moodle, models.SET_NULL, null=True, blank=True, related_name="import_jobs", verbose_name="Moodle", db_index=False
+    )
+    error = models.TextField("エラー", blank=True)
 
     class Meta:
         managed = True
@@ -961,6 +1054,8 @@ class ImportItem(models.Model):
         UPDATED = "updated", "更新"
         UNCHANGED = "unchanged", "変更なし"
         EXCLUDED = "excluded", "除外中のため取り込まず"
+        HIDDEN = "hidden", "Moodle で無効・削除のため非表示"
+        RESTORED = "restored", "Moodle で有効に戻ったため「ポータル非表示」に"
         ERROR = "error", "エラー"
 
     job = models.ForeignKey(ImportJob, models.CASCADE, related_name="items", verbose_name="取り込み", db_index=False)

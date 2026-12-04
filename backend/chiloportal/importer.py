@@ -11,7 +11,7 @@ import csv
 import logging
 import os
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
 import requests
 from django.db import transaction
@@ -30,6 +30,63 @@ REQUEST_TIMEOUT = (10, 30)
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 3
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+# Moodle のバッジの JSON の場所。Moodle 5.2 から json/badge.php になり、badge_json.php は（action を付けないと）
+# 発行者の JSON に転送される。CHiLO のバッジの関連づけ（スタンプへのリンク）には badge_json.php の URL が多い
+OLD_BADGE_JSON_PATH = "/badges/badge_json.php"
+NEW_BADGE_JSON_PATH = "/badges/json/badge.php"
+
+
+def moodle_badge_key(url):
+    """Moodle のバッジの JSON の URL から、(ホスト, Moodle の場所, バッジの番号) を返す。バッジの JSON の URL でなければ None。
+
+    Moodle 4.5 までの badge_json.php?id=1 と、5.2 からの json/badge.php?id=1&obversion=v2p0 を同じバッジとみなす。
+    """
+    if not isinstance(url, str):
+        return None
+    parsed = urlparse(url)
+    for path in (OLD_BADGE_JSON_PATH, NEW_BADGE_JSON_PATH):
+        if parsed.path.endswith(path):
+            base = parsed.path[: -len(path)]
+            break
+    else:
+        return None
+    ids = parse_qs(parsed.query).get("id", [])
+    host = normalize_host(url)
+    if len(ids) != 1 or not ids[0].isdigit() or not host:
+        return None
+    return (host, base.rstrip("/"), int(ids[0]))
+
+
+def new_badge_json_url(url):
+    """badge_json.php の URL を、Moodle 5.2 からの json/badge.php の URL にする。"""
+    parsed = urlparse(url)
+    base = parsed.path[: -len(OLD_BADGE_JSON_PATH)]
+    query = urlencode({"id": parse_qs(parsed.query)["id"][0]})
+    return urlunparse(parsed._replace(path=base + NEW_BADGE_JSON_PATH, query=query))
+
+
+def get_alignments(json):
+    """関連づけ。Moodle 4.5 までは alignments、5.2 からは alignment（Open Badges の名前）。なければ None。"""
+    alignments = json.get("alignments")
+    if alignments is None:
+        alignments = json.get("alignment")
+    return alignments if isinstance(alignments, list) and alignments else None
+
+
+def find_badge(model, badge_class_id):
+    """バッジクラスの ID で登録済みのバッジを探す。ID の形（badge_json.php・json/badge.php）が違っても同じバッジとみなす。"""
+    found = model.objects.filter(badge_class_id=badge_class_id).first()
+    if found is not None:
+        return found
+    key = moodle_badge_key(badge_class_id)
+    if key is None:
+        return None
+    for candidate in model.objects.filter(badge_class_id__contains=f"id={key[2]}").order_by("pk"):
+        if moodle_badge_key(candidate.badge_class_id) == key:
+            return candidate
+    return None
 
 
 def normalize_host(url):
@@ -80,7 +137,7 @@ class BadgeImporter:
             raise AppException(
                 f"ポータル独自カテゴリに存在しないIDが指定されましたので処理継続できません。pcid: {portal_category_id}"
             )
-        alignments = json.get("alignments")
+        alignments = get_alignments(json)
         version = json.get("version")
         badge_class = self.judge_wisdom_badge(alignments, version)
         if badge_class == BadgeType.NONE:
@@ -126,6 +183,13 @@ class BadgeImporter:
             raise AppException(f"APIのレスポンスにエラーが含まれるため処理を中断します。エラー内容: {error}")
         return json
 
+    def request_badge_json(self, url):
+        """バッジの JSON を取ってくる。Moodle 5.2 からの badge_json.php が発行者の JSON を返したら、json/badge.php から取り直す。"""
+        json = self.request_get_json(url)
+        if json.get("type") == "Issuer" and urlparse(url).path.endswith(OLD_BADGE_JSON_PATH) and moodle_badge_key(url):
+            json = self.request_get_json(new_badge_json_url(url))
+        return json
+
     def request_get(self, url):
         logger.debug("--- request ---")
         logger.debug("url: " + url)
@@ -166,13 +230,21 @@ class BadgeImporter:
         id = json.get("id")
         name = json.get("name")
         description = json.get("description")
-        criteria_narrative = json.get("criteria", {}).get("narrative")
-        image_id = json.get("image", {}).get("id")
-        image_author = json.get("image", {}).get("author")
+        # Moodle 5.2 からは、クライテリアの文がなければ criteria が URL の文字列、画像の説明がなければ image が URL の文字列になる
+        criteria = json.get("criteria")
+        criteria_narrative = criteria.get("narrative") if isinstance(criteria, dict) else None
+        image = json.get("image")
+        image_id = image.get("id") if isinstance(image, dict) else image
+        image_author = image.get("author") if isinstance(image, dict) else None
         version = json.get("@context")
-        issuer_name = json.get("issuer", {}).get("name")
-        issuer_url = json.get("issuer", {}).get("url")
-        issuer_email = json.get("issuer", {}).get("email")
+        issuer = json.get("issuer")
+        if isinstance(issuer, str):
+            # 発行者が JSON の URL だけのときは、その JSON を取ってくる（取り込み元の Moodle からだけ）
+            issuer = self.request_get_json(issuer)
+        issuer = issuer if isinstance(issuer, dict) else {}
+        issuer_name = issuer.get("name")
+        issuer_url = issuer.get("url")
+        issuer_email = issuer.get("email")
         return (
             id,
             name,
@@ -224,7 +296,7 @@ class BadgeImporter:
             issuer_url,
             issuer_email,
         ) = self.get_badge_data(json)
-        alignments = json.get("alignments", [])
+        alignments = get_alignments(json) or []
         target_name = None
         target_url = None
         for alignment in alignments:
@@ -238,10 +310,11 @@ class BadgeImporter:
         # 対応表と同じく、空のときは "" にそろえる（NULL のままだと対応表と照合できない）
         issuer_name, issuer_url = issuer_name or "", issuer_url or ""
         mapping = self.find_issuer_mapping(issuer_name, issuer_url)
-        wisdom_badge_set = WisdomBadges.objects.filter(badge_class_id=id)
-        if wisdom_badge_set.exists():
+        wisdom_badge = find_badge(WisdomBadges, id)
+        if wisdom_badge is not None:
             logger.debug("--- update ---")
-            wisdom_badge = wisdom_badge_set.first()
+            # Moodle を 5.2 以降に上げると ID の形が変わるので、今の形にそろえる
+            wisdom_badge.badge_class_id = id
             # 洗い替えが可能なスタンプとコースはDELETE/INSERTとする
             knowledge_badge_set = KnowledgeBadges.objects.filter(
                 wisdom_badges=wisdom_badge
@@ -322,9 +395,10 @@ class BadgeImporter:
     def create_knowledge_badges(self, alignments, wisdom_badge):
         for alignment in alignments:
             target_url = alignment.get("targetUrl", "")
-            if "/badges/badge_json" in target_url:
-                knowledge_json = self.request_get_json(target_url)
-                image_id = knowledge_json.get("image", {}).get("id")
+            if moodle_badge_key(target_url) is not None:
+                knowledge_json = self.request_badge_json(target_url)
+                image = knowledge_json.get("image")
+                image_id = image.get("id") if isinstance(image, dict) else image
                 image_path = self.download_file(image_id)
                 knowledge_badge, criteria_list = self.create_knowledge_badge(
                     knowledge_json, wisdom_badge, image_path
@@ -438,17 +512,17 @@ def import_url(url, portal_category=None, user=None):
     if not source_host:
         raise AppException("http:// または https:// から始まる URL ではありません。")
     importer = BadgeImporter(source_host=source_host)
-    json = importer.request_get_json(url)
+    json = importer.request_badge_json(url)
     badge_class_id = json.get("id")
     # バッジの ID（badge_class_id）は、取り込み元の Moodle のものに限る（ほかの Moodle のバッジを名乗らせない）
     if not isinstance(badge_class_id, str) or normalize_host(badge_class_id) != source_host:
         raise AppException("取り込めません。", "バッジの ID が、取り込み元の Moodle のものではありません")
-    badge_class = importer.judge_wisdom_badge(json.get("alignments"), json.get("version"))
+    badge_class = importer.judge_wisdom_badge(get_alignments(json), json.get("version"))
     if badge_class == BadgeType.NONE:
         raise AppException("バッジ種別が判断できません。")
     if badge_class == BadgeType.KNOWLEDGE:
         raise AppException("スタンプのため取り込めません。バッジの URL を指定してください。")
-    existing = WisdomBadges.objects.filter(badge_class_id=badge_class_id).first()
+    existing = find_badge(WisdomBadges, badge_class_id)
     if existing is not None and user is not None and not user.is_superuser:
         if not existing.issuer_id or not existing.issuer.admins.filter(pk=user.pk).exists():
             raise AppException("担当機関のバッジではないので、取り込み直せません。")
@@ -499,14 +573,14 @@ def parse_csv(text):
     return rows
 
 
-def create_job(kind, user, entries, note=""):
+def create_job(kind, user, entries, note="", moodle=None):
     """取り込みの依頼を作る。entries は (URL, カテゴリ, 先に分かったエラー) のリスト。
 
     機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める（取り込み直しも同じ）。
     """
     hosts = allowed_hosts(user)
     with transaction.atomic():
-        job = ImportJob.objects.create(kind=kind, created_by=user, note=note)
+        job = ImportJob.objects.create(kind=kind, created_by=user, note=note, moodle=moodle)
         items = []
         for url, portal_category, error in entries:
             error = error or check_url(url, hosts)
@@ -531,6 +605,12 @@ def create_job(kind, user, entries, note=""):
 
 def process_job(job):
     """取り込みの依頼を処理する（取り込みのコンテナから呼ぶ）。1件ずつ取り込み、失敗しても次に進む。"""
+    from . import moodle_sync
+
+    if job.kind == ImportJob.Kind.SYNC and not job.items.exists() and not job.error:
+        # Moodle への問い合わせ。失敗したら取り込む行はなく、理由を job.error に残して終える
+        moodle_sync.sync(job)
+        ImportJob.objects.filter(pk=job.pk).update(heartbeat_at=timezone.now(), error=job.error, note=job.note)
     for item in job.items.filter(result=ImportItem.Result.PENDING).order_by("pk"):
         try:
             outcome = import_url(item.url, item.portal_category, job.created_by)
@@ -539,6 +619,9 @@ def process_job(job):
         except Exception as e:  # 想定外の失敗でも、ほかのバッジの取り込みは続ける
             logger.exception(f"Import failed: {item.url}")
             outcome = Outcome(ImportItem.Result.ERROR, message=f"取り込めませんでした（{e.__class__.__name__}）。")
+        if outcome.badge is not None and outcome.result != ImportItem.Result.EXCLUDED:
+            # 取り込めたら、Moodle での中身の版を記録する（次の問い合わせで、変わっていなければ取り込み直さない）
+            moodle_sync.record_revision(outcome.badge)
         item.result = outcome.result
         item.wisdom_badge = outcome.badge
         item.message = outcome.message

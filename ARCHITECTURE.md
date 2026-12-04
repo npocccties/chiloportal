@@ -129,7 +129,15 @@ Reactコンポーネント。
 
 #### backend/chiloportal/management/commands/import_worker.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/management/commands/import_worker.py))
 
-管理画面からの取り込みの依頼を順に処理するコマンドを定義（取り込みのコンテナ `worker` で動かす）。
+管理画面からの取り込みの依頼を順に処理するコマンドを定義（取り込みのコンテナ `worker` で動かす）。Moodle の定期の問い合わせも、時刻になったら依頼に入れる。
+
+#### backend/chiloportal/moodle_sync.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/moodle_sync.py))
+
+Moodle との連携を定義。Moodle のプラグイン local_chiloportal からバッジの一覧を受け取り、候補の一覧、取り込み直し、Moodle で無効・削除されたバッジの非表示を行う。
+
+#### backend/chiloportal/tokens.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/tokens.py))
+
+Moodle のトークンの暗号化を定義（鍵は環境変数 `MOODLE_TOKEN_KEY`）。
 
 #### backend/chiloportal/models.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/models.py))
 

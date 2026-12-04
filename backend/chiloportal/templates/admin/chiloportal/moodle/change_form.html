@@ -1,0 +1,10 @@
+{% extends "admin/change_form.html" %}
+{# 登録済みの Moodle には「保存して今すぐ問い合わせる」を出す #}
+{% block submit_buttons_bottom %}
+{{ block.super }}
+{% if original.pk %}
+<div class="submit-row">
+  <input type="submit" value="保存して今すぐ問い合わせる" name="_sync_now">
+</div>
+{% endif %}
+{% endblock %}
