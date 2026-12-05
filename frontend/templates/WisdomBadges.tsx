@@ -19,6 +19,7 @@ export default function WisdomBadges({
   knowledgeBadgesList,
 }: Props) {
   const [isCopied, setIsCopied] = useState(false);
+  const hasStamps = knowledgeBadgesList.length > 0;
   const handleClickCopy = () => {
     navigator.clipboard.writeText(document.location.href);
     setIsCopied(true);
@@ -173,39 +174,48 @@ export default function WisdomBadges({
           <header className="px-6 mb-6">
             <h2 className="text-sm text-gray-600">バッジの取得条件</h2>
             <p className="text-xl mb-2">
-              以下の{knowledgeBadgesList.length}
-              つの「スタンプ」をすべて取得してください
+              {hasStamps ? (
+                <>
+                  以下の{knowledgeBadgesList.length}
+                  つの「スタンプ」をすべて取得してください
+                </>
+              ) : (
+                // スタンプのないバッジでは、スタンプの数とスタンプの取り方を出さない
+                "コースを受講して、バッジを取得してください"
+              )}
             </p>
           </header>
-          <div className="flex pt-6 pb-6 mb-2 mx-6 px-6 rounded-xl bg-gray-100">
-            <Icon
-              icon="mdi:lightbulb-on-10"
-              className="text-3xl -translate-x-1/4 -translate-y-1/4"
-            />
-            <div className="flex-1">
-              <p className="text-sm mb-2">
-                スタンプを取得するため以下のような種類のコンテンツがあります。
-              </p>
-              <ul className="text-xs flex flex-wrap gap-x-6 gap-y-2">
-                <li className="inline-flex items-center gap-x-1">
-                  <CriteriaVideo className="inline" />
-                  ビデオ
-                </li>
-                <li className="inline-flex items-center gap-x-1">
-                  <CriteriaTest className="inline" />
-                  小テスト
-                </li>
-                <li className="inline-flex items-center gap-x-1">
-                  <CriteriaSurvey className="inline" />
-                  アンケート
-                </li>
-                <li className="inline-flex items-center gap-x-1">
-                  <CriteriaLesson className="inline" />
-                  レッスン
-                </li>
-              </ul>
+          {hasStamps && (
+            <div className="flex pt-6 pb-6 mb-2 mx-6 px-6 rounded-xl bg-gray-100">
+              <Icon
+                icon="mdi:lightbulb-on-10"
+                className="text-3xl -translate-x-1/4 -translate-y-1/4"
+              />
+              <div className="flex-1">
+                <p className="text-sm mb-2">
+                  スタンプを取得するため以下のような種類のコンテンツがあります。
+                </p>
+                <ul className="text-xs flex flex-wrap gap-x-6 gap-y-2">
+                  <li className="inline-flex items-center gap-x-1">
+                    <CriteriaVideo className="inline" />
+                    ビデオ
+                  </li>
+                  <li className="inline-flex items-center gap-x-1">
+                    <CriteriaTest className="inline" />
+                    小テスト
+                  </li>
+                  <li className="inline-flex items-center gap-x-1">
+                    <CriteriaSurvey className="inline" />
+                    アンケート
+                  </li>
+                  <li className="inline-flex items-center gap-x-1">
+                    <CriteriaLesson className="inline" />
+                    レッスン
+                  </li>
+                </ul>
+              </div>
             </div>
-          </div>
+          )}
           {knowledgeBadgesList.map((knowledgeBadges) => (
             <KnowledgeBadgesItem
               className="mb-4 px-6"

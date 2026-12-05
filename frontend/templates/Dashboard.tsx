@@ -13,8 +13,10 @@ import {
 } from "lib/env";
 import useUserAttributes from "lib/use-user-attributes";
 import Link from "next/link";
-import { Props } from "pages/dashboard";
+import { BadgeStatusList, Props } from "pages/dashboard";
+import { useRouter } from "next/router";
 import { useState } from "react";
+import useBadgeStatus from "lib/use-badge-status";
 
 function Empty() {
   return (
@@ -35,7 +37,7 @@ function Empty() {
   );
 }
 
-function CurrentCourses(props: Pick<Props, "currentCourses">) {
+function CurrentCourses(props: { currentCourses: BadgeStatusList }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   if (props.currentCourses.length === 0) return <Empty />;
   const backUrl = new URL("/dashboard?tab=course", NEXT_PUBLIC_BASE_URL).href;
@@ -89,7 +91,7 @@ function CurrentCourses(props: Pick<Props, "currentCourses">) {
   );
 }
 
-function EarnedBadges(props: Pick<Props, "earnedBadges">) {
+function EarnedBadges(props: { earnedBadges: BadgeStatusList }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   if (props.earnedBadges.length === 0) return <Empty />;
   const backUrl = new URL("/dashboard?tab=badge", NEXT_PUBLIC_BASE_URL).href;
@@ -143,12 +145,35 @@ function EarnedBadges(props: Pick<Props, "earnedBadges">) {
   );
 }
 
-function Content({
-  tab,
-  currentCourses,
-  earnedBadges,
-}: Omit<Props, "errorCode" | "posts" | "sections">) {
+/** 一覧を取っている間の表示（#63） */
+function Loading() {
+  return (
+    <div
+      className="flex flex-col justify-center items-center gap-2 w-full h-48 text-gray-700"
+      role="status"
+    >
+      <div className="jumpu-spinner" aria-hidden>
+        <svg viewBox="24 24 48 48">
+          <circle cx="48" cy="48" r="16" />
+        </svg>
+      </div>
+      読み込み中です。受講しているコースが多いと、時間がかかることがあります。
+    </div>
+  );
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="jumpu-card pl-4 pr-6 py-3 bg-primary-50 mb-2 flex gap-3 items-center">
+      <Icon className="inline text-2xl" icon="mdi:information-outline" />
+      <span className="flex-1">{children}</span>
+    </p>
+  );
+}
+
+function Content({ tab }: Pick<Props, "tab">) {
   const { data, isLoading } = useUserAttributes();
+  const badgeStatus = useBadgeStatus();
   if (!data && !isLoading)
     return (
       <p className="jumpu-card pl-4 pr-6 py-3 bg-primary-50 mb-2 flex gap-3 items-center">
@@ -163,20 +188,47 @@ function Content({
         </span>
       </p>
     );
-  if (tab === "course")
-    return <CurrentCourses currentCourses={currentCourses} />;
-  return <EarnedBadges earnedBadges={earnedBadges} />;
+  if (badgeStatus.error) {
+    // ログインの期限が切れているときは、開き直しても直らないので、ログインし直してもらう
+    const status = badgeStatus.error.statusCode;
+    if (status === 401 || status === 403)
+      return (
+        <Notice>
+          ログインの有効期限が切れています。
+          <a className="underline" href={NEXT_PUBLIC_SHIBBOLETH_SP_LOGIN_URL}>
+            ログイン
+          </a>
+          し直してください。
+        </Notice>
+      );
+    return (
+      <Notice>
+        受講中のコースと取得したバッジを取得できませんでした。時間をおいて、ページを開き直してください。
+      </Notice>
+    );
+  }
+  if (!badgeStatus.data) return <Loading />;
+  const { currentCourses, earnedBadges, errorCode } = badgeStatus.data;
+  return (
+    <>
+      {errorCode && (
+        <Notice>{`一部のデータが取得できませんでした。（エラーコード：${errorCode}）`}</Notice>
+      )}
+      {tab === "course" ? (
+        <CurrentCourses currentCourses={currentCourses} />
+      ) : (
+        <EarnedBadges earnedBadges={earnedBadges} />
+      )}
+    </>
+  );
 }
 
-function Dashboard({
-  tab,
-  currentCourses,
-  earnedBadges,
-  errorCode,
-  posts,
-  sections,
-}: Props) {
+function Dashboard({ tab: initialTab, posts, sections }: Props) {
   const { data } = useUserAttributes();
+  // タブの切り替えは、ページを取り直さずに URL だけ変える（shallow）。一覧は取り直さない（#63）
+  const { query } = useRouter();
+  const tab =
+    query.tab === "badge" || query.tab === "course" ? query.tab : initialTab;
   return (
     <Container
       className="md:grid gap-x-10"
@@ -207,6 +259,8 @@ function Dashboard({
                     tab: "course",
                   },
                 })}
+                shallow
+                scroll={false}
               >
                 受講中のコース
               </Link>
@@ -218,6 +272,8 @@ function Dashboard({
                     tab: "badge",
                   },
                 })}
+                shallow
+                scroll={false}
               >
                 取得したバッジ
               </Link>
@@ -225,22 +281,7 @@ function Dashboard({
           </ul>
         </nav>
         <article className="max-h-[60svh] overflow-y-auto py-1 mb-6 md:mb-0">
-          {errorCode && (
-            <p className="jumpu-card pl-4 pr-6 py-3 bg-primary-50 mb-2 flex gap-3 items-center">
-              <Icon
-                className="inline text-2xl"
-                icon="mdi:information-outline"
-              />
-              <span className="flex-1">
-                {`一部のデータが取得できませんでした。（エラーコード：${errorCode}）`}
-              </span>
-            </p>
-          )}
-          <Content
-            tab={tab}
-            currentCourses={currentCourses}
-            earnedBadges={earnedBadges}
-          />
+          <Content tab={tab} />
         </article>
       </div>
       <aside className="[grid-area:side] space-y-6 md:w-[33svw] md:max-w-100">

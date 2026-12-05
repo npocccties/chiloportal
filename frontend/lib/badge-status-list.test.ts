@@ -5,6 +5,7 @@ import {
   isEarnableBadge,
   sortByDescendingAccessDateTime,
   sortByDescendingImportDateTime,
+  toDashboardLists,
 } from "./badge-status-list";
 import { BadgeStatusList, BadgeStatus } from "pages/dashboard";
 
@@ -109,4 +110,58 @@ test("インポート日時降順に並べ替え", () => {
     { ...base, imported_at: "2025-05-01T00:00:02.000Z" },
     { ...base, imported_at: "2025-05-01T00:00:01.000Z" },
   ]);
+});
+
+describe("ダッシュボードの2つの一覧への振り分け", () => {
+  test("受講中のコースは取得できるものを先に、それぞれ最終アクセス日時の新しい順", () => {
+    const old: BadgeStatus = {
+      ...base,
+      enrolled: true,
+      badge_name: "old",
+      accessed_at: "2026-01-01T00:00:00Z",
+    };
+    const recent: BadgeStatus = {
+      ...base,
+      enrolled: true,
+      badge_name: "recent",
+      accessed_at: "2026-03-01T00:00:00Z",
+    };
+    const earnable: BadgeStatus = {
+      ...base,
+      enrolled: true,
+      issued: true,
+      badge_name: "earnable",
+      accessed_at: "2025-01-01T00:00:00Z",
+    };
+    const { currentCourses } = toDashboardLists([old, earnable, recent]);
+    expect(currentCourses.map((s) => s.badge_name)).toEqual([
+      "earnable",
+      "recent",
+      "old",
+    ]);
+  });
+  test("取得したバッジはインポート日時の新しい順で、受講中のコースには入らない", () => {
+    const first: BadgeStatus = {
+      ...base,
+      enrolled: true,
+      imported: true,
+      badge_name: "first",
+      imported_at: "2026-01-01T00:00:00Z",
+    };
+    const second: BadgeStatus = {
+      ...base,
+      imported: true,
+      badge_name: "second",
+      imported_at: "2026-02-01T00:00:00Z",
+    };
+    const { currentCourses, earnedBadges } = toDashboardLists([first, second]);
+    expect(currentCourses).toEqual([]);
+    expect(earnedBadges.map((s) => s.badge_name)).toEqual(["second", "first"]);
+  });
+  test("空の一覧では、どちらも空", () => {
+    expect(toDashboardLists([])).toEqual({
+      currentCourses: [],
+      earnedBadges: [],
+    });
+  });
 });

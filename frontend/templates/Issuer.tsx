@@ -18,8 +18,9 @@ export default function Issuer({
   return (
     <>
       <Breadcrumbs
-        className="max-w-4xl mx-auto my-6 px-6 xl:px-0"
-        nodes={[{ name: "ホーム", href: pagesPath.$url() }]}
+        // ほかのページ（Container）と同じ幅・余白にそろえる
+        className="container p-6"
+        nodes={[{ name: "トップ", href: pagesPath.$url() }]}
         leaf={issuer.name}
       />
       <div className="relative h-72 w-full">

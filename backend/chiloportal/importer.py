@@ -300,11 +300,17 @@ class BadgeImporter:
         target_name = None
         target_url = None
         for alignment in alignments:
-            target_url = alignment.get("targetUrl", "")
-            if "/course/view.php" in target_url:
-                target_url = target_url
-                target_name = alignment.get("targetName", "")
+            url = alignment.get("targetUrl") or ""
+            if "/course/view.php" in url:
+                target_url = url
+                target_name = alignment.get("targetName") or ""
                 break
+        if target_url is None:
+            # コース名とコースの URL は、ポータルの詳細ページに出すので必須（なければ DB に保存できない）
+            raise AppException(
+                "コースへの関連づけがないため取り込めません。"
+                "Moodle でバッジの「関連づけ」に、コースの URL（/course/view.php?id=…）を入れてください。"
+            )
         image_path = self.download_file(image_id)
         image_fname = os.path.basename(image_path)
         # 対応表と同じく、空のときは "" にそろえる（NULL のままだと対応表と照合できない）

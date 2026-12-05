@@ -23,6 +23,9 @@ class FrameworkStageList(BaseAPIView):
             .distinct()
         )
         if queryset.exists() == False:
+            # フレームワークはあるがステージがまだないときは、エラーにせず空で返す（#4）
+            if Framework.objects.filter(pk=id).exists():
+                return Response([])
             self.logger.error(f"Not found stage. framework_id: {id}")
             raise ParseError("Invalid ID supplied")
         return Response(to_stages(queryset))

@@ -78,7 +78,8 @@ export type FrameworkBadges = {
   consumer: Consumer;
   framework: Framework;
   stages: Stage[];
-  stage: Stage;
+  /** ステージがまだないフレームワークでは undefined（#4） */
+  stage?: Stage;
   field: FieldDetail;
   badges: Record<Field3d["field_id"], (BadgeDetail1 | BadgeDetail2)[]>;
 };
@@ -185,11 +186,14 @@ export const getServerSideProps = withLayoutProps(async function ({
         !NEXT_PUBLIC_API_MOCKING && query.stage_id
           ? stages.find((stage) => stage.stage_id === Number(query.stage_id))
           : stages[0];
-      if (!stage)
+      // 指定したステージがないときは 404。ステージがまだないフレームワークは、stage_id の指定があっても空で表示する（#4）
+      if (!stage && stages.length > 0)
         return { props: { title: "Stage Not Found", statusCode: 404 } };
-      const field = await client.stage.field.list.$get({
-        query: { stage_id: Number(stage.stage_id), published_only: true },
-      });
+      const field = stage
+        ? await client.stage.field.list.$get({
+            query: { stage_id: Number(stage.stage_id), published_only: true },
+          })
+        : { field1: [] };
       const badges = await Promise.all(
         field.field1.flatMap(({ field2 }) =>
           field2.flatMap(({ field3 }) =>
@@ -218,7 +222,7 @@ export const getServerSideProps = withLayoutProps(async function ({
           consumer,
           framework,
           stages,
-          stage,
+          ...(stage && { stage }),
           field,
         },
       };

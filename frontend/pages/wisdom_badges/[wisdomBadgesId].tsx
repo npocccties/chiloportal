@@ -44,13 +44,18 @@ export const getServerSideProps = withLayoutProps(async function ({
       };
     if (!("knowledge_badges_list" in wisdomBadges.detail))
       return { props: { title: "KnowledgeBadges Not Found", statusCode: 404 } };
-    const knowledgeBadgesList = await client.badges.$get({
-      query: {
-        badges_ids: wisdomBadges.detail.knowledge_badges_list.join(","),
-        badges_type: "knowledge",
-        published_only: true,
-      },
-    });
+    // スタンプのないバッジでは、スタンプを問い合わせない（空の ID で問い合わせると 400 になる）
+    const knowledgeBadgesIds = wisdomBadges.detail.knowledge_badges_list;
+    const knowledgeBadgesList =
+      knowledgeBadgesIds.length === 0
+        ? []
+        : await client.badges.$get({
+            query: {
+              badges_ids: knowledgeBadgesIds.join(","),
+              badges_type: "knowledge",
+              published_only: true,
+            },
+          });
     return {
       props: { wisdomBadges, knowledgeBadgesList },
     };
