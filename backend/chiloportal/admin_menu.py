@@ -27,8 +27,6 @@ class Group:
     number: str
     name: str
     entries: tuple
-    # ふだん変えない分類は、見た目を控えめにする
-    quiet: bool = False
 
 
 P = "chiloportal"
@@ -85,13 +83,13 @@ MENU = (
         Entry("7-4", "指標項目の登録", P, "field", "大・中・小の指標項目を登録します。"),
         Entry("7-5", "目標の登録", P, "goal", "成長段階と指標項目ごとの目標を登録します。"),
         Entry("7-6", "目標とバッジの対応づけ", P, "categorisedbadges", "目標ごとに、どのバッジを出すかを決めます。"),
-    ), quiet=True),
+    )),
     Group("8", "管理ユーザー", (
         Entry("8-1", "管理ユーザーの登録・停止", "auth", "user",
               "管理画面に入れる人を eppn で登録し、機関管理者には担当機関を指定します。止めるときは「有効」を外します。"),
         Entry("8-2", "API キーの発行", "rest_framework_api_key", "apikey",
               "ポートフォリオなどが API を使うための鍵を発行します。"),
-    ), quiet=True),
+    )),
 )
 
 
@@ -154,7 +152,6 @@ def build(app_list):
                 "label": group.name,
                 "app_label": f"menu{group.number}",
                 "app_url": None,
-                "quiet": group.quiet,
                 "has_module_perms": True,
                 "models": items,
             })
@@ -163,7 +160,7 @@ def build(app_list):
     if rest:
         groups.append({
             "name": "その他", "number": "", "label": "その他", "app_label": "menu-other", "app_url": None,
-            "quiet": True, "has_module_perms": True,
+            "has_module_perms": True,
             "models": [{**model, "add_url": None, "is_add_entry": False} for model in rest],
         })
     return groups

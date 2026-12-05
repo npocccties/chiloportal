@@ -123,7 +123,8 @@ class ReadOnlyInline(admin.TabularInline):
 
     extra = 0
     can_delete = False
-    show_change_link = True
+    # 最初の列（名前）を、その子のデータの画面へのリンクにする（Django の既定の表は名前を2回出すので使わない）
+    template = "admin/chiloportal/edit_inline/readonly_tabular.html"
 
     def has_view_permission(self, request, obj=None):
         return self.admin_site._registry[self.model].has_view_permission(request)
@@ -322,7 +323,7 @@ class CriteriaInline(ReadOnlyInline):
 
     model = models.Criteria
     fk_name = "knowledge_badges"
-    fields = ["sort_key", "type", "name"]
+    fields = ["name", "type"]
     readonly_fields = fields
     verbose_name_plural = "クライテリア（Moodle の順番）"
 

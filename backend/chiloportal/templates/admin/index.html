@@ -1,18 +1,10 @@
 {% extends "admin/index.html" %}
-{% comment %}トップ。メニューの上に「やること」（開いた人の範囲の件数）を出す。{% endcomment %}
+{% comment %}
+  トップ。サイドバーと同じ見た目のメニューを、分類ごとの箱にして並べ、先頭に「やること」を出す。
+{% endcomment %}
 {% block content %}
-<div id="content-main">
-  {% if todo %}
-  <div class="module" id="todo-module">
-    <h2>やること</h2>
-    <ul class="menu-todo">
-      {% for item in todo %}
-        <li><a href="{{ item.url }}">{{ item.label }}</a> <strong>{{ item.count }}</strong> 件</li>
-      {% endfor %}
-    </ul>
-  </div>
-  <style>.menu-todo { margin: 8px 12px; padding-left: 1.2em; } .menu-todo li { list-style: disc; padding: 2px 0; }</style>
-  {% endif %}
+<div id="content-main" class="menu-home">
+  {% include "admin/chiloportal/todo.html" %}
   {% include "admin/app_list.html" with app_list=app_list show_changelinks=False %}
 </div>
 {% endblock %}

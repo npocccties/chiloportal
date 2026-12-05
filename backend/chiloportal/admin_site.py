@@ -25,9 +25,12 @@ class ChiloportalAdminSite(admin.AdminSite):
             return app_list
         return admin_menu.build(app_list)
 
-    def index(self, request, extra_context=None):
-        extra_context = {**(extra_context or {}), "todo": admin_menu.todo(request, self)}
-        return super().index(request, extra_context)
+    def each_context(self, request):
+        # 「やること」は、トップとサイドバー（どの画面にも出る）の両方に出す
+        context = super().each_context(request)
+        if request.user.is_active and request.user.is_staff:
+            context["todo"] = admin_menu.todo(request, self)
+        return context
 
     def login(self, request, extra_context=None):
         # ログインは ShibbolethSessionMiddleware が行う。ここでは、ログインできなかった理由に応じて案内する

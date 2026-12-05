@@ -89,3 +89,15 @@ class AdminMenuTest(AdminTestBase):
     def test_app_index_still_opens(self):
         self.login(self.overall)
         self.assertEqual(self.client.get(reverse("admin:app_list", args=["chiloportal"])).status_code, 200)
+
+    def test_sidebar_shows_todo_instead_of_filter(self):
+        self.login(self.admin_a)
+        response = self.client.get(reverse("admin:chiloportal_wisdombadges_changelist"))
+        content = response.content.decode()
+        # サイドバーには絞り込みの入力を出さず（見えない入力だけ残す）、「やること」を出す
+        self.assertIn('<input type="hidden" id="nav-filter" value="">', content)
+        self.assertNotIn('type="search" id="nav-filter"', content)
+        sidebar = content[content.index('id="nav-sidebar"'):]
+        self.assertLess(sidebar.index("やること"), sidebar.index("1 バッジの掲載情報"))
+        self.assertIn("公開待ちのバッジ", sidebar)
+

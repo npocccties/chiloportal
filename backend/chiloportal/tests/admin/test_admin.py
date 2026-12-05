@@ -173,6 +173,8 @@ class RoleScopeTest(AdminTestBase):
         self.assertLess(content.index("導入の動画"), content.index("確認テスト"))
         for criteria in (first, second):
             self.assertIn(reverse("admin:chiloportal_criteria_change", args=[criteria.pk]), content)
+            # 名前は1回だけ出し、その名前がリンクになる（Django の既定の表のように名前を2回出さない）
+            self.assertEqual(content.count(criteria.name), 1)
 
     def test_badge_page_lists_stamps_for_issuer_admin(self):
         # 機関管理者にも、バッジの画面にスタンプが並び、スタンプの画面へ移れる

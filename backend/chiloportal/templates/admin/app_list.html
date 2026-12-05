@@ -5,7 +5,7 @@
 {% endcomment %}
 {% if app_list %}
   {% for app in app_list %}
-    <div class="app-{{ app.app_label }} module{% if app.quiet %} menu-quiet{% endif %}">
+    <div class="app-{{ app.app_label }} module">
       <table>
         <caption><span class="section">{{ app.name }}</span></caption>
         <thead class="visually-hidden">
@@ -28,8 +28,13 @@
     </div>
   {% endfor %}
   <style>
-    .module.menu-quiet caption { background: var(--darkened-bg); color: var(--body-quiet-color); }
-    .module.menu-quiet caption .section { color: var(--body-quiet-color); }
+    /* トップのメニューも、サイドバーと同じ見た目（分類の帯と項目の行）にして、箱を並べる */
+    .menu-home { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; align-items: start; }
+    .menu-home .module { margin: 0; }
+    .menu-home .module th, .menu-home .module caption { padding-left: 16px; }
+    .menu-home .module th { width: 100%; }
+    .menu-todo-module .menu-todo-count, #nav-sidebar .menu-todo-module .menu-todo-count { white-space: nowrap; text-align: right; padding-right: 16px; font-weight: 600; }
+    #nav-sidebar .menu-todo-module th { padding-left: 16px; }
   </style>
 {% else %}
   <p>{% translate 'You don’t have permission to view or edit anything.' %}</p>
