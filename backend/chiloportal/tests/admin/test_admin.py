@@ -158,7 +158,7 @@ class RoleScopeTest(AdminTestBase):
         response = self.client.post(
             reverse("admin:chiloportal_criteria_change", args=[mine.pk]), {"name": "書き換え", "type": "x", "sort_key": 1}
         )
-        self.assertNotEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(Criteria.objects.get(pk=mine.pk).name, "a1 の動画")
 
     def test_stamp_page_lists_criteria_with_links(self):

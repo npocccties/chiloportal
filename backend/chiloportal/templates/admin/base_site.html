@@ -1,0 +1,4 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% comment %}メニュー（トップ・サイドバー）と「やること」の見た目を、すべての画面で読み込む。{% endcomment %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'chiloportal/admin-menu.css' %}">{% endblock %}

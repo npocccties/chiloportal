@@ -1,7 +1,7 @@
 """管理画面のメニュー（番号付きの分類、役割ごとの出し分け、「やること」、見出しとパンくず）。"""
 from django.urls import reverse
 
-from ...models import IssuerMapping
+from ...models import IssuerMapping, Moodle, MoodleBadge
 from .test_admin import AdminTestBase, Status
 
 
@@ -109,8 +109,8 @@ class AdminMenuTest(AdminTestBase):
         self.login(lonely)
         response = self.client.get(reverse("admin:index"))
         self.assertEqual(response.status_code, 200)
-        for item in response.context.get("todo") or []:
-            self.assertEqual(item["count"], 0)
+        todo = {item["label"]: item["count"] for item in response.context["todo"]}
+        self.assertEqual(todo, {"公開待ちのバッジ": 0, "取り込み候補": 0})
 
     def test_add_pages_outside_chiloportal_still_render(self):
         self.login(self.overall)
@@ -124,4 +124,37 @@ class AdminMenuTest(AdminTestBase):
         self.login(self.admin_a)
         response = self.client.get(reverse("admin:chiloportal_knowledgebadges_change", args=[stamp.pk]))
         self.assertContains(response, "<h1>1-2 スタンプの確認（見るだけ）</h1>", html=True)
+
+    def test_candidate_count_follows_assigned_moodles(self):
+        # 機関管理者は、担当機関に割り当てた Moodle の取り込み候補だけを数える
+        mine = Moodle.objects.create(name="A大学の Moodle", url="https://lms1.a.example.org/")
+        mine.issuers.add(self.univ_a)
+        other = Moodle.objects.create(name="B大学の Moodle", url="https://lms.b.example.org/")
+        other.issuers.add(self.univ_b)
+
+        def candidate(moodle, number, **changes):
+            values = dict(
+                moodle=moodle, moodle_badge_id=number, name=f"候補{number}", status=MoodleBadge.Status.ACTIVE,
+                is_wisdom=True, revision="r", json_url=f"{moodle.url}badges/json/badge.php?id={number}",
+            )
+            values.update(changes)
+            return MoodleBadge.objects.create(**values)
+
+        candidate(mine, 1)
+        candidate(other, 2)
+        # 候補に数えないもの：無効・スタンプ・取り込み済み
+        candidate(mine, 3, status=MoodleBadge.Status.INACTIVE)
+        candidate(mine, 4, is_wisdom=False)
+        candidate(mine, 5, wisdom_badge=self.badge_a1)
+
+        def count(user):
+            self.login(user)
+            todo = self.client.get(reverse("admin:index")).context["todo"]
+            return next(i["count"] for i in todo if i["label"] == "取り込み候補")
+
+        self.assertEqual(count(self.overall), 2)
+        self.assertEqual(count(self.admin_a), 1)
+        # リンク先の一覧（既定の絞り込み）とも件数が合う
+        response = self.client.get(reverse("admin:chiloportal_moodlebadge_changelist"))
+        self.assertEqual([b.name for b in response.context["cl"].result_list], ["候補1"])
 
