@@ -65,3 +65,12 @@ class FrameworkStageTests(BaseAPIViewTests):
             self.framework_stage_list_url,
             {"framework_id": self.not_found_id}
         )
+
+    def test_framework_stage_list_200_no_stage(self):
+        """フレームワークはあるがステージがまだないときは、エラーにせず空で返す（#4）"""
+        factory = APIRequestFactory()
+        view = FrameworkStageList.as_view()
+        consumers, frameworks = self.create_test_framework_data(1)
+        self.request_normal_zero_array(
+            factory, view, self.framework_stage_list_url, {"framework_id": frameworks[0].id}
+        )

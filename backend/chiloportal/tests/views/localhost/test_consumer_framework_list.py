@@ -62,3 +62,12 @@ class ConsumerFrameworkListTests(BaseAPIViewTests):
             self.consumer_framework_list_url,
             {"consumer_id": self.not_found_id}
         )
+
+    def test_consumer_framework_list_200_no_framework(self):
+        """コンシューマーはあるがフレームワークがまだないときは、エラーにせず空で返す（#4）"""
+        factory = APIRequestFactory()
+        view = ConsumerFrameworkList.as_view()
+        consumers = self.create_test_consumer_data(1)
+        self.request_normal_zero_array(
+            factory, view, self.consumer_framework_list_url, {"consumer_id": consumers[0].id}
+        )

@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import clsx from "clsx";
-import Link from "next/link";
+import Link, { LinkProps } from "next/link";
 import { Icon } from "@iconify/react";
 import {
   Disclosure,
@@ -22,6 +22,44 @@ import WisdomBadgesItem from "components/WisdomBadgesItem";
 import SortLinks from "components/SortLinks";
 import { Sort } from "lib/sort";
 
+/** 該当するバッジがないときの表示（#4） */
+function NoBadges() {
+  return (
+    <p className="jumpu-card pl-4 pr-6 py-3 bg-primary-50 mb-10 flex gap-3 items-center">
+      <Icon className="inline text-2xl" icon="mdi:information-outline" />
+      該当するバッジはありません。
+    </p>
+  );
+}
+
+function BadgeList({
+  badges,
+  handleHref,
+}: {
+  badges: AllBadges["badges"];
+  handleHref: (page: number) => LinkProps["href"];
+}) {
+  if (badges.badges.length === 0) return <NoBadges />;
+  return (
+    <>
+      <ul className="mb-10">
+        {badges.badges.map((badge) => (
+          <li key={badge.badges_id}>
+            <WisdomBadgesItem wisdomBadges={badge} />
+          </li>
+        ))}
+      </ul>
+      <Pagination
+        className="justify-center"
+        totalCount={badges.total_count}
+        start={badges.start}
+        end={badges.end}
+        handleHref={handleHref}
+      />
+    </>
+  );
+}
+
 function All(props: AllBadges) {
   const sort = props.badges.sort;
   const handleHref = (page: number) =>
@@ -32,20 +70,7 @@ function All(props: AllBadges) {
     <>
       <h2 className="text-2xl font-bold mb-4">すべてのコース</h2>
       <SortLinks className="mb-6" current={sort} handleHref={handleSortHref} />
-      <ul className="mb-10">
-        {props.badges.badges.map((badge) => (
-          <li key={badge.badges_id}>
-            <WisdomBadgesItem wisdomBadges={badge} />
-          </li>
-        ))}
-      </ul>
-      <Pagination
-        className="justify-center"
-        totalCount={props.badges.total_count}
-        start={props.badges.start}
-        end={props.badges.end}
-        handleHref={handleHref}
-      />
+      <BadgeList badges={props.badges} handleHref={handleHref} />
     </>
   );
 }
@@ -88,20 +113,7 @@ function Issuer(props: IssuerBadges) {
         current={currentSort}
         handleHref={handleSortHref}
       />
-      <ul className="mb-10">
-        {props.badges.badges.map((badge) => (
-          <li key={badge.badges_id}>
-            <WisdomBadgesItem wisdomBadges={badge} />
-          </li>
-        ))}
-      </ul>
-      <Pagination
-        className="justify-center"
-        totalCount={props.badges.total_count}
-        start={props.badges.start}
-        end={props.badges.end}
-        handleHref={handleHref}
-      />
+      <BadgeList badges={props.badges} handleHref={handleHref} />
     </>
   );
 }
@@ -136,20 +148,7 @@ function Category(props: CategoryBadges) {
         current={currentSort}
         handleHref={handleSortHref}
       />
-      <ul className="mb-10">
-        {props.badges.badges.map((badge) => (
-          <li key={badge.badges_id}>
-            <WisdomBadgesItem wisdomBadges={badge} />
-          </li>
-        ))}
-      </ul>
-      <Pagination
-        className="justify-center"
-        totalCount={props.badges.total_count}
-        start={props.badges.start}
-        end={props.badges.end}
-        handleHref={handleHref}
-      />
+      <BadgeList badges={props.badges} handleHref={handleHref} />
     </>
   );
 }
@@ -180,10 +179,10 @@ function Framework(props: FrameworkBadges) {
             <li
               role="tab"
               key={stage.stage_id}
-              aria-selected={stage.stage_id === props.stage.stage_id}
+              aria-selected={stage.stage_id === props.stage?.stage_id}
               className={clsx({
                 ["!text-black !border-black"]:
-                  stage.stage_id === props.stage.stage_id,
+                  stage.stage_id === props.stage?.stage_id,
               })}
             >
               <Link
@@ -202,6 +201,7 @@ function Framework(props: FrameworkBadges) {
           ))}
         </ul>
       </nav>
+      {props.field.field1.length === 0 && <NoBadges />}
       <div>
         {props.field.field1.map(({ field1_name, field2 }, field1Index) => (
           <Disclosure key={field1Index}>

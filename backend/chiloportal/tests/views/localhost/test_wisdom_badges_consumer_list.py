@@ -77,3 +77,12 @@ class WisdomBadgesConsumerListTests(BaseAPIViewTests):
             self.wisdom_badges_consumer_list_url,
             {"badges_id": self.not_found_id}
         )
+
+    def test_wisdom_badges_consumer_list_200_no_consumer(self):
+        """バッジはあるが教員育成指標に紐づいていないときは、エラーにせず空で返す（#4）"""
+        factory = APIRequestFactory()
+        view = WisdomBadgesConsumerList.as_view()
+        portal_categories, issuers, wisdom_badges = self.create_test_wisdom_badges_data(1)
+        self.request_normal_zero_array(
+            factory, view, self.wisdom_badges_consumer_list_url, {"badges_id": wisdom_badges[0].id}
+        )

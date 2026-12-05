@@ -11,7 +11,15 @@ import { Consumer, BadgeDetail2 } from "api/@types";
 import useWisdomBadgesConsumers from "lib/use-wisdom-badges-consumers";
 import Fallback from "components/Fallback";
 
+function NoConsumers() {
+  return (
+    <p className="font-bold">認定している教育委員会は今のところありません。</p>
+  );
+}
+
 function Consumers({ consumers }: { consumers: Consumer[] }) {
+  // 教員育成指標に紐づいていないバッジでは、API が空の一覧を返す（#4）
+  if (consumers.length === 0) return <NoConsumers />;
   return (
     <ul className="pl-8 list-disc text-gray-700">
       {consumers.map((consumer) => {
@@ -86,11 +94,7 @@ function WisdomBadgesDialog({ wisdomBadges, open, onClose }: Props) {
                       </div>
                     </div>
                   }
-                  fallback={
-                    <p className="font-bold">
-                      認定している教育委員会は今のところありません。
-                    </p>
-                  }
+                  fallback={<NoConsumers />}
                 >
                   {(data) => <Consumers consumers={data} />}
                 </Fallback>
