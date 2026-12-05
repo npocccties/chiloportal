@@ -109,6 +109,22 @@ class ImportSafetyTest(ImportTestCase):
         data.update(changes)
         return make_response(url, json.dumps(data).encode(), "application/json")
 
+    def test_badge_without_course_alignment_is_explained(self):
+        # コースへの関連づけがないバッジは、DB のエラーではなく、直し方の分かる理由で断る
+        response = self.json_response(
+            BADGE_URL,
+            alignments=[{"targetUrl": STAMP_URL, "targetName": "スタンプ"}],
+        )
+        with mock.patch.object(
+            importer.requests, "get", side_effect=lambda url, **kwargs: response if url == BADGE_URL else fake_get(url)
+        ):
+            job = importer.create_job(ImportJob.Kind.URL, self.overall, [(BADGE_URL, self.category, "")])
+            importer.process_job(job)
+        item = job.items.get()
+        self.assertEqual(item.result, ImportItem.Result.ERROR)
+        self.assertIn("コースへの関連づけがないため取り込めません", item.message)
+        self.assertFalse(WisdomBadges.objects.exists())
+
     def test_badge_id_must_belong_to_source_moodle(self):
         # 取り込み元とは別の Moodle のバッジの ID を名乗る JSON は取り込まない
         response = self.json_response(BADGE_URL, id="https://other.example.org/badges/badge_json.php?id=41")
