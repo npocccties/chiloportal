@@ -73,3 +73,32 @@ export function sortByDescendingImportDateTime(
   if (aMillis < bMillis) return 1;
   return 0;
 }
+
+/** ダッシュボードに出す2つの一覧 */
+export type DashboardLists = {
+  /** 受講中のコース（取得できるものを先に、最終アクセス日時の新しい順） */
+  currentCourses: BadgeStatusList;
+  /** 取得したバッジ（インポート日時の新しい順） */
+  earnedBadges: BadgeStatusList;
+};
+
+/** ウォレットのバッジの状態の一覧を、ダッシュボードの2つの一覧に分ける */
+export function toDashboardLists(
+  badgeStatusList: BadgeStatusList,
+): DashboardLists {
+  const currentCourses = groupByEarnable(
+    badgeStatusList
+      .filter(isCurrentCourse)
+      .toSorted(sortByDescendingAccessDateTime),
+  );
+  const earnedBadges = badgeStatusList
+    .filter(isEarnedBadge)
+    .toSorted(sortByDescendingImportDateTime);
+  return {
+    currentCourses: [
+      ...(currentCourses.earnable ?? []),
+      ...(currentCourses.unearnable ?? []),
+    ],
+    earnedBadges,
+  };
+}

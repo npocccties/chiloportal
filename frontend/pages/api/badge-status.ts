@@ -1,0 +1,42 @@
+import type { NextApiRequest, NextApiResponse } from "next";
+import { chilowalletClient, getErrorProps } from "lib/client";
+import { JWT_DEBUG_VALUE } from "lib/env";
+import { toDashboardLists, DashboardLists } from "lib/badge-status-list";
+import { BadgeStatusList, ErrorCode } from "pages/dashboard";
+
+export type BadgeStatusResponse = DashboardLists & { errorCode?: ErrorCode };
+
+/**
+ * ダッシュボードの「受講中のコース」と「取得したバッジ」
+ *
+ * ウォレットの応答は Moodle への問い合わせを含むので時間がかかる。ダッシュボードの画面は先に返し、
+ * この一覧だけをあとから取る（#63・#17）。ウォレットには、利用者のログインのクッキーを渡す。
+ */
+export default async function handler(
+  req: NextApiRequest,
+  res: NextApiResponse<BadgeStatusResponse | string>,
+) {
+  const cookie = req.cookies.session_cookie ?? JWT_DEBUG_VALUE;
+  if (!cookie) return res.status(401).send("401 Unauthorized");
+  let response;
+  try {
+    response = await chilowalletClient.badge.status.list.$get({
+      config: { headers: { Cookie: `session_cookie=${cookie}` } },
+    });
+  } catch (e) {
+    // ウォレットが返したエラーの状態コードを、そのまま画面に伝える（つながらないときは 500）
+    const { statusCode, title } = await getErrorProps(e);
+    console.error(`badge status list: ${statusCode} ${title}`);
+    return res.status(statusCode).send(title);
+  }
+  const badgeStatusList: BadgeStatusList =
+    // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
+    response.user_badgestatuslist.lms_badge_list ?? [];
+  // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
+  const errorCode: ErrorCode = response.user_badgestatuslist.error_code;
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.status(200).json({
+    ...toDashboardLists(badgeStatusList),
+    ...(errorCode && { errorCode }),
+  });
+}

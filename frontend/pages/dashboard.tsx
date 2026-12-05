@@ -1,10 +1,3 @@
-import {
-  groupByEarnable,
-  isCurrentCourse,
-  isEarnedBadge,
-  sortByDescendingAccessDateTime,
-  sortByDescendingImportDateTime,
-} from "lib/badge-status-list";
 import { NEXT_PUBLIC_SHIBBOLETH_SP_LOGIN_URL } from "lib/env";
 import { chilowalletClient, client, getErrorProps } from "lib/client";
 import { JWT_DEBUG_VALUE } from "lib/env";
@@ -42,11 +35,12 @@ type ErrorProps = {
   statusCode: number;
 };
 
+/**
+ * 受講中のコースと取得したバッジは、画面を出したあとに /api/badge-status から取る（#63・#17）。
+ * ウォレットの応答を待たずに、画面の枠と右側の案内を先に出すため。
+ */
 export type Props = {
   tab: "course" | "badge";
-  currentCourses: BadgeStatusList;
-  earnedBadges: BadgeStatusList;
-  errorCode?: ErrorCode;
   posts: PostSummary[];
   /** 右側の案内（見出しと本文） */
   sections: { heading: string; source: MDXRemoteSerializeResult }[];
@@ -80,41 +74,8 @@ export const getServerSideProps = withLayoutProps(async function ({
           permanent: false,
         },
       };
-    const [response, side] = await Promise.all([
-      chilowalletClient.badge.status.list.$get({
-        config: {
-          headers: {
-            Cookie: `session_cookie=${cookie}`,
-          },
-        },
-      }),
-      getSide(),
-    ]);
-    const badgeStatusList: BadgeStatusList =
-      // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
-      response.user_badgestatuslist.lms_badge_list ?? [];
-    // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
-    const errorCode: ErrorCode = response.user_badgestatuslist.error_code;
-    const currentCourses = groupByEarnable(
-      badgeStatusList
-        .filter(isCurrentCourse)
-        .toSorted(sortByDescendingAccessDateTime),
-    );
-    const earnedBadges = badgeStatusList
-      .filter(isEarnedBadge)
-      .toSorted(sortByDescendingImportDateTime);
-    return {
-      props: {
-        tab,
-        currentCourses: [
-          ...(currentCourses.earnable ?? []),
-          ...(currentCourses.unearnable ?? []),
-        ],
-        earnedBadges,
-        errorCode,
-        ...side,
-      },
-    };
+    const side = await getSide();
+    return { props: { tab, ...side } };
   } catch (e) {
     return { props: await getErrorProps(e) };
   }
