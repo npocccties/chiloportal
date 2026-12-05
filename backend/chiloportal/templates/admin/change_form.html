@@ -8,14 +8,14 @@
 <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
 &rsaquo; {{ menu.group.number }} {{ menu.group.name }}
 &rsaquo; {% if menu.entry.view == "add" %}{{ menu.entry.number }} {{ menu.entry.label }}{% else %}{% if has_view_permission %}<a href="{% url opts|admin_urlname:'changelist' %}">{{ menu.entry.number }} {{ menu.entry.label }}</a>{% else %}{{ menu.entry.number }} {{ menu.entry.label }}{% endif %}
-&rsaquo; {% if add %}{% translate '追加' %}{% else %}{{ original|truncatewords:"18" }}{% endif %}{% endif %}
+&rsaquo; {% if add %}追加{% else %}{{ original|truncatewords:"18" }}{% endif %}{% endif %}
 </div>
 {% else %}{{ block.super }}{% endif %}
 {% endblock %}
 {% block content_title %}
 {% menu_entry opts add as menu %}
 {% if menu %}
-<h1>{{ menu.entry.number }} {{ menu.entry.label }}</h1>
+<h1>{{ menu.entry.number }} {{ menu.entry.label }}{% if not add and not has_change_permission %}（見るだけ）{% endif %}</h1>
 {% if menu.entry.view == "add" %}<p class="help menu-lead">{{ menu.entry.lead }}</p>{% endif %}
 {% else %}{{ block.super }}{% endif %}
 {% endblock %}

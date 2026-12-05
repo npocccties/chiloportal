@@ -3,6 +3,8 @@
   Moodle から取り込んだ子のデータ（スタンプ・クライテリア）を見るだけで並べる表。
   Django の既定の表は、行ごとに名前と「表示」のリンクを別の行に重ねて出すので、ここでは最初の列（名前など）を
   そのままリンクにして、繰り返しをなくす。
+  Django 5.2 の admin/edit_inline/tabular.html をもとにしている（management form と pk・fk の hidden は同じ）。
+  Django を上げたときは、もとのテンプレートの変更に合わせる。
 {% endcomment %}
 <div class="js-inline-admin-formset inline-group" id="{{ inline_admin_formset.formset.prefix }}-group"
      data-inline-type="tabular"

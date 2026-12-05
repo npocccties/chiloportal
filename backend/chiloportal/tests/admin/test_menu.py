@@ -101,3 +101,27 @@ class AdminMenuTest(AdminTestBase):
         self.assertLess(sidebar.index("やること"), sidebar.index("1 バッジの掲載情報"))
         self.assertIn("公開待ちのバッジ", sidebar)
 
+    def test_issuer_admin_without_issuers_sees_empty_counts(self):
+        from django.contrib.auth import get_user_model
+
+        # 管理ユーザーだが、まだ担当機関がない
+        lonely = get_user_model().objects.create(username="c@example.org", is_staff=True)
+        self.login(lonely)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 200)
+        for item in response.context.get("todo") or []:
+            self.assertEqual(item["count"], 0)
+
+    def test_add_pages_outside_chiloportal_still_render(self):
+        self.login(self.overall)
+        for name in ["admin:auth_user_add", "admin:rest_framework_api_key_apikey_add", "admin:chiloportal_issuer_add"]:
+            self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
+
+    def test_view_only_page_says_so_in_title(self):
+        from ...models import KnowledgeBadges
+
+        stamp = KnowledgeBadges.objects.get(wisdom_badges=self.badge_a1)
+        self.login(self.admin_a)
+        response = self.client.get(reverse("admin:chiloportal_knowledgebadges_change", args=[stamp.pk]))
+        self.assertContains(response, "<h1>1-2 スタンプの確認（見るだけ）</h1>", html=True)
+

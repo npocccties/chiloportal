@@ -188,9 +188,7 @@ def todo(request, site):
     add(
         models.MoodleBadge,
         "取り込み候補",
-        lambda ma: ma.get_queryset(request)
-        .filter(is_wisdom=True, status=models.MoodleBadge.Status.ACTIVE, wisdom_badge__isnull=True)
-        .count(),
+        lambda ma: models.MoodleBadge.candidates(ma.get_queryset(request)).count(),
         changelist("moodlebadge"),
     )
     add(

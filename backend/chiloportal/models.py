@@ -958,6 +958,12 @@ class MoodleBadge(models.Model):
         INACTIVE = "inactive", "無効"
         ARCHIVED = "archived", "削除（発行済みのため残っている）"
 
+    @classmethod
+    def candidates(cls, queryset=None):
+        """取り込み候補（まだ取り込んでいない、有効な能力バッジ）。一覧の既定の絞り込みと「やること」の件数で使う。"""
+        queryset = cls.objects.all() if queryset is None else queryset
+        return queryset.filter(is_wisdom=True, status=cls.Status.ACTIVE, wisdom_badge__isnull=True)
+
     # (moodle, moodle_badge_id) の一意の制約で引けるので、外部キーの索引は作らない
     moodle = models.ForeignKey(Moodle, models.CASCADE, related_name="badges", verbose_name="Moodle", db_index=False)
     moodle_badge_id = models.PositiveIntegerField("Moodle のバッジの ID")

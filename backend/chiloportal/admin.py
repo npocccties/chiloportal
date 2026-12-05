@@ -127,7 +127,8 @@ class ReadOnlyInline(admin.TabularInline):
     template = "admin/chiloportal/edit_inline/readonly_tabular.html"
 
     def has_view_permission(self, request, obj=None):
-        return self.admin_site._registry[self.model].has_view_permission(request)
+        model_admin = self.admin_site._registry.get(self.model)
+        return model_admin is not None and model_admin.has_view_permission(request)
 
     def has_add_permission(self, request, obj=None):
         return False
@@ -1204,7 +1205,7 @@ class MoodleBadgeShowFilter(admin.SimpleListFilter):
             return queryset
         if self.value() == "wisdom":
             return queryset.filter(is_wisdom=True)
-        return queryset.filter(is_wisdom=True, status=models.MoodleBadge.Status.ACTIVE, wisdom_badge__isnull=True)
+        return models.MoodleBadge.candidates(queryset)
 
 
 @admin.register(models.MoodleBadge)

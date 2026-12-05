@@ -19,7 +19,8 @@ class ChiloportalAdminSite(admin.AdminSite):
     index_title = "管理メニュー"
 
     def get_app_list(self, request, app_label=None):
-        # トップとサイドバーのメニューは、番号付きの分類に組み直す（admin_menu.py）。アプリごとの画面は今のまま
+        # トップとサイドバーのメニューは、番号付きの分類に組み直す（admin_menu.py）。アプリごとの画面（/admin/chiloportal/ など）は
+        # Django の既定の一覧のまま組み直さない（表示は同じメニューのテンプレートで、番号の付かない名前になる）
         app_list = super().get_app_list(request, app_label)
         if app_label is not None:
             return app_list
@@ -29,7 +30,10 @@ class ChiloportalAdminSite(admin.AdminSite):
         # 「やること」は、トップとサイドバー（どの画面にも出る）の両方に出す
         context = super().each_context(request)
         if request.user.is_active and request.user.is_staff:
-            context["todo"] = admin_menu.todo(request, self)
+            # 1 回の表示で each_context が何度か呼ばれても、数えるのは 1 回にする
+            if not hasattr(request, "_admin_todo"):
+                request._admin_todo = admin_menu.todo(request, self)
+            context["todo"] = request._admin_todo
         return context
 
     def login(self, request, extra_context=None):

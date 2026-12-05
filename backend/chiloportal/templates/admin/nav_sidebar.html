@@ -1,7 +1,8 @@
 {% load i18n %}
 {% comment %}
   サイドバー。メニューの項目は多くないので、絞り込みの入力は出さず、その場所に「やること」を出す。
-  Django の nav_sidebar.js は #nav-filter を前提にしているので、見えない入力を置き、前に入れた絞り込みを消しておく
+  Django 5.2 の nav_sidebar.js は #nav-filter を前提にしているので、見えない入力を置き、前に入れた絞り込みを消しておく
+  （Django を上げたときは、nav_sidebar.js の変更に合わせる）
   （残っていると、メニューの一部が見えなくなる）。
 {% endcomment %}
 <button class="sticky toggle-nav-sidebar" id="toggle-nav-sidebar" aria-label="{% translate 'Toggle navigation' %}"></button>
