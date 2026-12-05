@@ -158,9 +158,9 @@ class WisdomBadgesForm(forms.ModelForm):
         if status is None:
             return
         if self.instance.status == models.WisdomBadges.Status.AUTO_HIDDEN:
-            # Moodle で無効・削除されたバッジは、Moodle で有効にして取り込み直すまで公開できない
+            # Moodle で無効・削除されたバッジは、Moodle で有効にして再取り込みするまで公開できない
             status.disabled = True
-            status.help_text = "Moodle で無効・削除されているため、ここでは変えられません。Moodle で有効にしてから取り込み直してください。"
+            status.help_text = "Moodle で無効・削除されているため、ここでは変えられません。Moodle で有効にしてから再取り込みしてください。"
         else:
             # 「自動で非表示」は Moodle との連携だけが設定する。手で選べるのは公開と非表示
             status.choices = [c for c in status.choices if c[0] != models.WisdomBadges.Status.AUTO_HIDDEN]
@@ -169,7 +169,7 @@ class WisdomBadgesForm(forms.ModelForm):
 @admin.register(models.WisdomBadges)
 class WisdomBadgesAdmin(IssuerScoped):
     form = WisdomBadgesForm
-    # Moodle から取り込む項目は、ポータルでは書き換えない（Moodle で直して取り込み直す）
+    # Moodle から取り込む項目は、ポータルでは書き換えない（Moodle で直して再取り込みする）
     moodle_fields = [
         "name",
         "description",
@@ -189,7 +189,7 @@ class WisdomBadgesAdmin(IssuerScoped):
             {"fields": ["status", "portal_category", "labels", "new_dismissed", "issuer", "published_at"]},
         ),
         (
-            "表示用の画像（取り込み直しても変わらない）",
+            "表示用の画像（再取り込みしても変わらない）",
             {"fields": ["image_preview", "display_image"]},
         ),
         ("Moodle から取り込んだ内容", {"fields": ["import_excluded", *moodle_fields]}),
@@ -289,7 +289,7 @@ class WisdomBadgesAdmin(IssuerScoped):
     def excluded_mark(self, obj):
         return check_mark(obj.import_excluded)
 
-    @admin.action(description="選んだバッジを Moodle から取り込み直す")
+    @admin.action(description="選んだバッジを Moodle から再取り込みする")
     def reimport(self, request, queryset):
         from .importer import create_job
 
@@ -302,7 +302,7 @@ class WisdomBadgesAdmin(IssuerScoped):
         url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
         self.message_user(
             request,
-            format_html('{} 件のバッジの取り込み直しを依頼しました。<a href="{}">進み具合と結果</a>', len(badges), url),
+            format_html('{} 件のバッジの再取り込みを依頼しました。<a href="{}">進み具合と結果</a>', len(badges), url),
             messages.SUCCESS,
         )
 
@@ -1108,7 +1108,7 @@ class MoodleAdmin(OverallAdminOnly):
     def issuer_names(self, obj):
         return "、".join(str(issuer) for issuer in obj.issuers.all())
 
-    @admin.display(description="取り込める候補", ordering="candidates")
+    @admin.display(description="取り込み候補", ordering="candidates")
     def candidate_count(self, obj):
         url = reverse("admin:chiloportal_moodlebadge_changelist") + f"?moodle__id__exact={obj.pk}"
         return format_html('<a href="{}">{} 件</a>', url, obj.candidates)
@@ -1177,7 +1177,7 @@ class MoodleAdmin(OverallAdminOnly):
 
 
 class MoodleBadgeShowFilter(admin.SimpleListFilter):
-    """既定は、取り込める候補（まだ取り込んでいない、有効な能力バッジ）だけを出す。"""
+    """既定は、取り込み候補（まだ取り込んでいない、有効な能力バッジ）だけを出す。"""
 
     title = "表示"
     parameter_name = "show"
@@ -1189,7 +1189,7 @@ class MoodleBadgeShowFilter(admin.SimpleListFilter):
         yield {
             "selected": self.value() is None,
             "query_string": changelist.get_query_string(remove=[self.parameter_name]),
-            "display": "取り込める候補",
+            "display": "取り込み候補",
         }
         for value, label in self.lookup_choices:
             yield {
@@ -1284,7 +1284,7 @@ class ImportJobAddForm(forms.ModelForm):
         label="カテゴリ",
         queryset=models.PortalCategory.objects.order_by("sort_key", "pk"),
         required=False,
-        help_text="URL で取り込むときのカテゴリ。新しく取り込むバッジに設定する（取り込み直しでは変えない）。あとで管理画面で設定してもよい。",
+        help_text="URL で取り込むときのカテゴリ。新しく取り込むバッジに設定する（再取り込みでは変えない）。あとで管理画面で設定してもよい。",
     )
     csv_file = forms.FileField(
         label="CSV",
