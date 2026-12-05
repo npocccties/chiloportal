@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
-from ...models import IssuerMapping, Issuer, KnowledgeBadges, PortalCategory, WisdomBadges
+from ...models import Criteria, IssuerMapping, Issuer, KnowledgeBadges, PortalCategory, WisdomBadges
 from ..shibboleth import ShibbolethLoginMixin, shibboleth_settings
 
 Status = WisdomBadges.Status
@@ -142,6 +142,45 @@ class RoleScopeTest(AdminTestBase):
         response = self.client.get(reverse("admin:chiloportal_knowledgebadges_changelist"))
         names = {badge.name for badge in response.context["cl"].result_list}
         self.assertEqual(names, {"a1 のスタンプ", "a2 のスタンプ", "a3 のスタンプ"})
+
+    def test_issuer_admin_sees_only_assigned_criteria(self):
+        # クライテリアもスタンプと同じく、担当機関のバッジの分だけ見られる（見るだけ）
+        stamp_a = KnowledgeBadges.objects.get(wisdom_badges=self.badge_a1)
+        stamp_b = KnowledgeBadges.objects.get(wisdom_badges=self.badge_b1)
+        mine = Criteria.objects.create(knowledge_badges=stamp_a, type="ビデオ", name="a1 の動画", sort_key=1)
+        other = Criteria.objects.create(knowledge_badges=stamp_b, type="ビデオ", name="b1 の動画", sort_key=1)
+        self.login(self.admin_a)
+        response = self.client.get(reverse("admin:chiloportal_criteria_changelist"))
+        self.assertEqual({c.name for c in response.context["cl"].result_list}, {"a1 の動画"})
+        self.assertEqual(self.client.get(reverse("admin:chiloportal_criteria_change", args=[mine.pk])).status_code, 200)
+        self.assertNotEqual(self.client.get(reverse("admin:chiloportal_criteria_change", args=[other.pk])).status_code, 200)
+        # 変更・削除はできない
+        response = self.client.post(
+            reverse("admin:chiloportal_criteria_change", args=[mine.pk]), {"name": "書き換え", "type": "x", "sort_key": 1}
+        )
+        self.assertNotEqual(response.status_code, 302)
+        self.assertEqual(Criteria.objects.get(pk=mine.pk).name, "a1 の動画")
+
+    def test_stamp_page_lists_criteria_with_links(self):
+        stamp = KnowledgeBadges.objects.get(wisdom_badges=self.badge_a1)
+        second = Criteria.objects.create(knowledge_badges=stamp, type="小テスト", name="確認テスト", sort_key=2)
+        first = Criteria.objects.create(knowledge_badges=stamp, type="ビデオ", name="導入の動画", sort_key=1)
+        self.login(self.admin_a)
+        response = self.client.get(reverse("admin:chiloportal_knowledgebadges_change", args=[stamp.pk]))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        # Moodle の順番（sort_key の順）で並び、それぞれのクライテリアの画面へ移れる
+        self.assertLess(content.index("導入の動画"), content.index("確認テスト"))
+        for criteria in (first, second):
+            self.assertIn(reverse("admin:chiloportal_criteria_change", args=[criteria.pk]), content)
+
+    def test_badge_page_lists_stamps_for_issuer_admin(self):
+        # 機関管理者にも、バッジの画面にスタンプが並び、スタンプの画面へ移れる
+        stamp = KnowledgeBadges.objects.get(wisdom_badges=self.badge_a1)
+        self.login(self.admin_a)
+        content = self.client.get(self.change_url(self.badge_a1)).content.decode()
+        self.assertIn("a1 のスタンプ", content)
+        self.assertIn(reverse("admin:chiloportal_knowledgebadges_change", args=[stamp.pk]), content)
 
     def test_issuer_admin_can_publish_assigned(self):
         self.login(self.admin_a)

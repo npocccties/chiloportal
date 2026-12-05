@@ -114,24 +114,36 @@ def locked(queryset):
     return models.WisdomBadges.objects.filter(pk__in=queryset.values("pk")).order_by("pk").select_for_update()
 
 
-class KnowledgeBadgesInline(admin.TabularInline):
-    model = models.KnowledgeBadges
-    fk_name = "wisdom_badges"
-    fields = ["name", "badge_class_id"]
-    readonly_fields = fields
+class ReadOnlyInline(admin.TabularInline):
+    """Moodle から取り込んだ子のデータを、親の画面に見るだけで並べる。
+
+    見られるかは、その子のデータの画面（ModelAdmin）と同じ判定にする。インラインの既定の判定は Django の権限
+    （view）を見るので、権限を付けていない機関管理者には表が出なくなる。
+    """
+
     extra = 0
     can_delete = False
     show_change_link = True
-    verbose_name_plural = "スタンプ（Moodle の順番）"
 
-    def get_queryset(self, request):
-        return super().get_queryset(request).order_by("pk")
+    def has_view_permission(self, request, obj=None):
+        return self.admin_site._registry[self.model].has_view_permission(request)
 
     def has_add_permission(self, request, obj=None):
         return False
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+class KnowledgeBadgesInline(ReadOnlyInline):
+    model = models.KnowledgeBadges
+    fk_name = "wisdom_badges"
+    fields = ["name", "badge_class_id"]
+    readonly_fields = fields
+    verbose_name_plural = "スタンプ（Moodle の順番）"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).order_by("pk")
 
 
 class WisdomBadgesForm(forms.ModelForm):
@@ -305,6 +317,19 @@ class WisdomBadgesAdmin(IssuerScoped):
         self.message_user(request, f"{count} 件のバッジの除外を外しました。", messages.SUCCESS)
 
 
+class CriteriaInline(ReadOnlyInline):
+    """スタンプの画面に、そのスタンプのクライテリアを Moodle の順番で並べる（開くとクライテリアの画面に移る）。"""
+
+    model = models.Criteria
+    fk_name = "knowledge_badges"
+    fields = ["sort_key", "type", "name"]
+    readonly_fields = fields
+    verbose_name_plural = "クライテリア（Moodle の順番）"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).order_by("sort_key", "pk")
+
+
 @admin.register(models.KnowledgeBadges)
 class KnowledgeBadgesAdmin(IssuerScoped):
     issuer_path = "wisdom_badges__issuer"
@@ -312,6 +337,7 @@ class KnowledgeBadgesAdmin(IssuerScoped):
     list_select_related = ["wisdom_badges"]
     search_fields = ["name", "description", "tags", "wisdom_badges__name", "badge_class_id"]
     ordering = ["-pk"]
+    inlines = [CriteriaInline]
 
     def has_change_permission(self, request, obj=None):
         # 中身はすべて Moodle から取り込むので、見るだけにする
@@ -319,7 +345,9 @@ class KnowledgeBadgesAdmin(IssuerScoped):
 
 
 @admin.register(models.Criteria)
-class CriteriaAdmin(OverallAdminOnly):
+class CriteriaAdmin(IssuerScoped):
+    # スタンプと同じく、機関管理者には担当機関のバッジのクライテリアだけを見せる（見るだけ）
+    issuer_path = "knowledge_badges__wisdom_badges__issuer"
     list_display = ["name", "type", "knowledge_badges", "sort_key"]
     list_select_related = ["knowledge_badges"]
     search_fields = ["name", "knowledge_badges__name"]
