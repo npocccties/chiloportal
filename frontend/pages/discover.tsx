@@ -186,7 +186,7 @@ export const getServerSideProps = withLayoutProps(async function ({
         !NEXT_PUBLIC_API_MOCKING && query.stage_id
           ? stages.find((stage) => stage.stage_id === Number(query.stage_id))
           : stages[0];
-      // 指定したステージがないときは 404。ステージがまだないフレームワークは、空で表示する（#4）
+      // 指定したステージがないときは 404。ステージがまだないフレームワークは、stage_id の指定があっても空で表示する（#4）
       if (!stage && stages.length > 0)
         return { props: { title: "Stage Not Found", statusCode: 404 } };
       const field = stage

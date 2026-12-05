@@ -1,8 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { chilowalletClient, getErrorProps } from "lib/client";
 import { JWT_DEBUG_VALUE } from "lib/env";
-import { toDashboardLists, DashboardLists } from "lib/badge-status-list";
-import { BadgeStatusList, ErrorCode } from "pages/dashboard";
+import { toDashboardLists, type DashboardLists } from "lib/badge-status-list";
+import type { BadgeStatusList, ErrorCode } from "pages/dashboard";
 
 export type BadgeStatusResponse = DashboardLists & { errorCode?: ErrorCode };
 
@@ -16,6 +16,10 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<BadgeStatusResponse | string>,
 ) {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).send("405 Method Not Allowed");
+  }
   const cookie = req.cookies.session_cookie ?? JWT_DEBUG_VALUE;
   if (!cookie) return res.status(401).send("401 Unauthorized");
   let response;
@@ -24,10 +28,16 @@ export default async function handler(
       config: { headers: { Cookie: `session_cookie=${cookie}` } },
     });
   } catch (e) {
-    // ウォレットが返したエラーの状態コードを、そのまま画面に伝える（つながらないときは 500）
-    const { statusCode, title } = await getErrorProps(e);
+    // ウォレットが返したエラーの状態コードを、そのまま画面に伝える（つながらないときは 500）。
+    // 本文には内部の情報（接続先など）が入りうるので、画面には返さずログにだけ残す
+    const { statusCode, title } = await getErrorProps(e).catch(() => ({
+      statusCode: 502,
+      title: "Unreadable error response from the wallet",
+    }));
     console.error(`badge status list: ${statusCode} ${title}`);
-    return res.status(statusCode).send(title);
+    return res
+      .status(statusCode)
+      .send(`${statusCode} Failed to fetch badge status`);
   }
   const badgeStatusList: BadgeStatusList =
     // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92

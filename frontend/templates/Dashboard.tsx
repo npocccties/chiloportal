@@ -188,12 +188,25 @@ function Content({ tab }: Pick<Props, "tab">) {
         </span>
       </p>
     );
-  if (badgeStatus.error)
+  if (badgeStatus.error) {
+    // ログインの期限が切れているときは、開き直しても直らないので、ログインし直してもらう
+    const status = badgeStatus.error.statusCode;
+    if (status === 401 || status === 403)
+      return (
+        <Notice>
+          ログインの有効期限が切れています。
+          <a className="underline" href={NEXT_PUBLIC_SHIBBOLETH_SP_LOGIN_URL}>
+            ログイン
+          </a>
+          し直してください。
+        </Notice>
+      );
     return (
       <Notice>
         受講中のコースと取得したバッジを取得できませんでした。時間をおいて、ページを開き直してください。
       </Notice>
     );
+  }
   if (!badgeStatus.data) return <Loading />;
   const { currentCourses, earnedBadges, errorCode } = badgeStatus.data;
   return (

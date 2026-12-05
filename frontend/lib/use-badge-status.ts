@@ -1,6 +1,6 @@
 import { HttpError } from "http-errors-enhanced";
 import useSWR from "swr";
-import { BadgeStatusResponse } from "pages/api/badge-status";
+import type { BadgeStatusResponse } from "pages/api/badge-status";
 
 const key = "/api/badge-status" as const;
 
@@ -16,7 +16,7 @@ async function fetcher(url: typeof key): Promise<BadgeStatusResponse> {
  * タブを切り替えても取り直さない（同じ結果を使う）。画面を開き直したら取り直す。
  */
 export default function useBadgeStatus() {
-  return useSWR(key, fetcher, {
+  return useSWR<BadgeStatusResponse, HttpError>(key, fetcher, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
