@@ -1,0 +1,10 @@
+{% extends "admin/index.html" %}
+{% comment %}
+  トップ。サイドバーと同じ見た目のメニューを、分類ごとの箱にして並べ、先頭に「やること」を出す。
+{% endcomment %}
+{% block content %}
+<div id="content-main" class="menu-home">
+  {% include "admin/chiloportal/todo.html" %}
+  {% include "admin/app_list.html" with app_list=app_list show_changelinks=False %}
+</div>
+{% endblock %}

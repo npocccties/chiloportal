@@ -408,14 +408,14 @@ class Label(models.Model):
 
 
 class PortalSettings(models.Model):
-    """ポータル全体の表示の設定（1件だけ）。"""
+    """ポータル共通の表示設定（1件だけ）。"""
 
     class Sort(models.TextChoices):
         NEWEST = "newest", "新しい順"
         OLDEST = "oldest", "古い順"
 
     new_badge_days = models.PositiveIntegerField(
-        "NEW を表示する日数", default=180, help_text="バッジを公開した日から、この日数のあいだ「NEW」を表示する。"
+        "NEW 表示期間（日数）", default=180, help_text="バッジを公開した日から、この日数のあいだ「NEW」を表示する。"
     )
     default_sort = models.CharField(
         "バッジ一覧の最初の並び順",
@@ -431,11 +431,11 @@ class PortalSettings(models.Model):
     class Meta:
         managed = True
         db_table = "portal_settings"
-        verbose_name = "表示の設定"
-        verbose_name_plural = "表示の設定"
+        verbose_name = "ポータル共通の表示設定"
+        verbose_name_plural = "ポータル共通の表示設定"
 
     def __str__(self):
-        return "表示の設定"
+        return "ポータル共通の表示設定"
 
     def save(self, *args, **kwargs):
         # 1件だけにする
@@ -491,7 +491,7 @@ class WisdomBadges(models.Model):
         default=Status.HIDDEN,
     )
     published_at = models.DateTimeField("公開した日時", blank=True, null=True)
-    # ポータルで設定する項目（取り込み直しても変わらない）
+    # ポータルで設定する項目（再取り込みしても変わらない）
     display_image = models.FileField(
         "表示用の画像",
         upload_to=RandomName("badges"),
@@ -506,10 +506,10 @@ class WisdomBadges(models.Model):
     import_excluded = models.BooleanField(
         "取り込み対象から除外",
         default=False,
-        help_text="除外したバッジは、取り込み直しや取り込みで更新しない。Moodle で無効・削除されても、ポータルの表示は変わらない。",
+        help_text="除外したバッジは、再取り込みや取り込みで更新しない。Moodle で無効・削除されても、ポータルの表示は変わらない。",
     )
     # 最後に取り込んだときの、Moodle での中身の版（バッジとスタンプの revision から作る。moodle_sync.badge_revision）。
-    # Moodle への問い合わせで違っていたら取り込み直す。空なら、次の問い合わせで一度取り込み直す
+    # Moodle への問い合わせで違っていたら再取り込みする。空なら、次の問い合わせで一度再取り込みする
     moodle_revision = models.CharField("Moodle での中身の版", max_length=64, blank=True, editable=False)
 
     class Meta:
@@ -527,7 +527,7 @@ class WisdomBadges(models.Model):
             raise ValidationError({"status": "カテゴリを設定しないと公開できません。"})
         if self.status == self.Status.PUBLISHED and getattr(self, "_loaded_status", None) == self.Status.AUTO_HIDDEN:
             raise ValidationError(
-                {"status": "Moodle で無効・削除されているため公開できません。Moodle で有効にしてから取り込み直してください。"}
+                {"status": "Moodle で無効・削除されているため公開できません。Moodle で有効にしてから再取り込みしてください。"}
             )
 
     @classmethod
@@ -904,7 +904,7 @@ class Moodle(models.Model):
     sync_enabled = models.BooleanField(
         "定期の問い合わせ",
         default=False,
-        help_text="毎日決まった時刻に Moodle に問い合わせ、変わったバッジの取り込み直しと、Moodle で無効・削除されたバッジの非表示を行う。",
+        help_text="毎日決まった時刻に Moodle に問い合わせ、変わったバッジの再取り込みと、Moodle で無効・削除されたバッジの非表示を行う。",
     )
     sync_time = models.TimeField("問い合わせる時刻", default=datetime.time(4, 0), help_text="毎日この時刻（日本時間）に問い合わせる。")
     new_badges = models.CharField(
@@ -922,8 +922,8 @@ class Moodle(models.Model):
     class Meta:
         managed = True
         db_table = "moodle"
-        verbose_name = "Moodle"
-        verbose_name_plural = "Moodle"
+        verbose_name = "接続先の Moodle"
+        verbose_name_plural = "接続先の Moodle"
         ordering = ["name", "pk"]
 
     def __str__(self):
@@ -957,6 +957,12 @@ class MoodleBadge(models.Model):
         ACTIVE = "active", "有効"
         INACTIVE = "inactive", "無効"
         ARCHIVED = "archived", "削除（発行済みのため残っている）"
+
+    @classmethod
+    def candidates(cls, queryset=None):
+        """取り込み候補（まだ取り込んでいない、有効な能力バッジ）。一覧の既定の絞り込みと「やること」の件数で使う。"""
+        queryset = cls.objects.all() if queryset is None else queryset
+        return queryset.filter(is_wisdom=True, status=cls.Status.ACTIVE, wisdom_badge__isnull=True)
 
     # (moodle, moodle_badge_id) の一意の制約で引けるので、外部キーの索引は作らない
     moodle = models.ForeignKey(Moodle, models.CASCADE, related_name="badges", verbose_name="Moodle", db_index=False)
@@ -995,12 +1001,12 @@ class MoodleBadge(models.Model):
 
 
 class ImportJob(models.Model):
-    """取り込みの依頼（URL・CSV・取り込み直し）。1件ごとの結果は ImportItem に入る。"""
+    """取り込みの依頼（URL・CSV・再取り込み）。1件ごとの結果は ImportItem に入る。"""
 
     class Kind(models.TextChoices):
         URL = "url", "URL"
         CSV = "csv", "CSV"
-        REIMPORT = "reimport", "取り込み直し"
+        REIMPORT = "reimport", "再取り込み"
         CANDIDATE = "candidate", "Moodle の候補"
         SYNC = "sync", "Moodle への問い合わせ"
 

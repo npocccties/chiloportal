@@ -1,0 +1,32 @@
+{% load i18n admin_menu %}
+{% comment %}
+  メニュー（トップとサイドバー）。番号付きの分類と「対象＋操作」の名前だけを出す（admin_menu.py）。
+  何ができるかの説明は、開いた先の画面の見出しの下に出す。
+{% endcomment %}
+{% if app_list %}
+  {% for app in app_list %}
+    <div class="app-{{ app.app_label }} module">
+      <table>
+        <caption><span class="section">{{ app.name }}</span></caption>
+        <thead class="visually-hidden">
+          <tr><th scope="col">{% translate 'Model name' %}</th></tr>
+        </thead>
+        {% for model in app.models %}
+          {% with current=model|menu_current:request.path %}
+            <tr class="model-{{ model.object_name|lower }}{% if current %} current-model{% endif %}">
+              <th scope="row">
+                {% if model.admin_url %}
+                  <a href="{{ model.admin_url }}"{% if current %} aria-current="page"{% endif %}>{{ model.name }}</a>
+                {% else %}
+                  {{ model.name }}
+                {% endif %}
+              </th>
+            </tr>
+          {% endwith %}
+        {% endfor %}
+      </table>
+    </div>
+  {% endfor %}
+{% else %}
+  <p>{% translate 'You don’t have permission to view or edit anything.' %}</p>
+{% endif %}

@@ -1,0 +1,11 @@
+{% comment %}「やること」。開いた人が操作できるものを、その人の範囲で数える（admin_menu.todo）。{% endcomment %}
+{% if todo %}
+<div class="module menu-todo-module">
+  <table>
+    <caption><span class="section">やること</span></caption>
+    {% for item in todo %}
+      <tr><th scope="row"><a href="{{ item.url }}">{{ item.label }}</a></th><td class="menu-todo-count">{{ item.count }} 件</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}

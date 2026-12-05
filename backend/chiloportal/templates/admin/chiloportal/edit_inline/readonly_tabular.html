@@ -1,0 +1,47 @@
+{% load i18n admin_urls %}
+{% comment %}
+  Moodle から取り込んだ子のデータ（スタンプ・クライテリア）を見るだけで並べる表。
+  Django の既定の表は、行ごとに名前と「表示」のリンクを別の行に重ねて出すので、ここでは最初の列（名前など）を
+  そのままリンクにして、繰り返しをなくす。
+  Django 5.2 の admin/edit_inline/tabular.html をもとにしている（management form と pk・fk の hidden は同じ）。
+  Django を上げたときは、もとのテンプレートの変更に合わせる。
+{% endcomment %}
+<div class="js-inline-admin-formset inline-group" id="{{ inline_admin_formset.formset.prefix }}-group"
+     data-inline-type="tabular"
+     data-inline-formset="{{ inline_admin_formset.inline_formset_data }}">
+  <div class="tabular inline-related last-related">
+{{ inline_admin_formset.formset.management_form }}
+<fieldset class="module" aria-labelledby="{{ inline_admin_formset.formset.prefix }}-heading">
+  <h2 id="{{ inline_admin_formset.formset.prefix }}-heading" class="inline-heading">{{ inline_admin_formset.opts.verbose_name_plural|capfirst }}</h2>
+   <table>
+     <thead><tr>
+     {% for field in inline_admin_formset.fields %}
+       <th class="column-{{ field.name }}">{{ field.label|capfirst }}</th>
+     {% endfor %}
+     </tr></thead>
+     <tbody>
+     {% for inline_admin_form in inline_admin_formset %}
+        {# has_original：保存済みの行の印。ないと inlines.js が新しい行とみなして削除のボタンを付ける #}
+        <tr class="form-row has_original">
+        {% for fieldset in inline_admin_form %}
+          {% for line in fieldset %}
+            {% for field in line %}
+              <td class="{% if field.field.name %}field-{{ field.field.name }}{% endif %}">
+              {% if forloop.parentloop.first and forloop.first %}
+                {% if inline_admin_form.needs_explicit_pk_field %}{{ inline_admin_form.pk_field.field }}{% endif %}
+                {% if inline_admin_form.fk_field %}{{ inline_admin_form.fk_field.field }}{% endif %}
+                {% if inline_admin_form.original %}<a href="{% url inline_admin_form.model_admin.opts|admin_urlname:'change' inline_admin_form.original.pk|admin_urlquote %}">{{ field.contents }}</a>{% else %}{{ field.contents }}{% endif %}
+              {% else %}
+                {{ field.contents }}
+              {% endif %}
+              </td>
+            {% endfor %}
+          {% endfor %}
+        {% endfor %}
+        </tr>
+     {% endfor %}
+     </tbody>
+   </table>
+</fieldset>
+  </div>
+</div>

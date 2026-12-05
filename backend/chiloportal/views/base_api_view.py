@@ -19,7 +19,7 @@ from .. import utils
 
 # ポータルの表示用に、公開中のバッジだけに絞る指定。指定がなければ、今までどおり全件を返す（ポートフォリオなど）。
 PUBLISHED_ONLY_PARAM = SwaggerQueryParam("published_only", False, schema="boolean")
-# バッジ一覧の並び順。newest（公開した日の新しい順）/ oldest（古い順）/ default（表示の設定の初期値）。
+# バッジ一覧の並び順。newest（公開した日の新しい順）/ oldest（古い順）/ default（ポータル共通の表示設定の初期値）。
 # 指定がなければ、今までどおり登録順（ID の順）で返す。
 SORT_PARAM = SwaggerQueryParam("sort", False, schema="string")
 

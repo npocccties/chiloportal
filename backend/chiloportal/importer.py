@@ -1,10 +1,10 @@
 #
 # バッジの取り込み（Moodle のバッジの JSON から、バッジ・スタンプ・クライテリアを登録する）
 #
-# 管理画面の取り込み（URL・CSV・取り込み直し）は ImportJob に依頼を入れ、取り込みのコンテナ（import_worker）が
+# 管理画面の取り込み（URL・CSV・再取り込み）は ImportJob に依頼を入れ、取り込みのコンテナ（import_worker）が
 # process_job で順に処理する。コマンドの import_badge も同じ BadgeImporter を使う。
 #
-# 取り込み直しで更新するのは Moodle から来る項目だけ。表示用画像・カテゴリ・ラベル・公開状態など、ポータルで
+# 再取り込みで更新するのは Moodle から来る項目だけ。表示用画像・カテゴリ・ラベル・公開状態など、ポータルで
 # 設定した項目は上書きしない（update_wisdom_badge）。
 #
 import csv
@@ -531,7 +531,7 @@ def import_url(url, portal_category=None, user=None):
     existing = find_badge(WisdomBadges, badge_class_id)
     if existing is not None and user is not None and not user.is_superuser:
         if not existing.issuer_id or not existing.issuer.admins.filter(pk=user.pk).exists():
-            raise AppException("担当機関のバッジではないので、取り込み直せません。")
+            raise AppException("担当機関のバッジではないので、再取り込みできません。")
     if existing is not None and existing.import_excluded:
         return Outcome(ImportItem.Result.EXCLUDED, existing)
     before = snapshot(existing) if existing is not None else None
@@ -582,7 +582,7 @@ def parse_csv(text):
 def create_job(kind, user, entries, note="", moodle=None):
     """取り込みの依頼を作る。entries は (URL, カテゴリ, 先に分かったエラー) のリスト。
 
-    機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める（取り込み直しも同じ）。
+    機関管理者は、担当機関に割り当てた Moodle のバッジだけを取り込める（再取り込みも同じ）。
     """
     hosts = allowed_hosts(user)
     with transaction.atomic():
@@ -626,7 +626,7 @@ def process_job(job):
             logger.exception(f"Import failed: {item.url}")
             outcome = Outcome(ImportItem.Result.ERROR, message=f"取り込めませんでした（{e.__class__.__name__}）。")
         if outcome.badge is not None and outcome.result != ImportItem.Result.EXCLUDED:
-            # 取り込めたら、Moodle での中身の版を記録する（次の問い合わせで、変わっていなければ取り込み直さない）
+            # 取り込めたら、Moodle での中身の版を記録する（次の問い合わせで、変わっていなければ再取り込みしない）
             moodle_sync.record_revision(outcome.badge)
         item.result = outcome.result
         item.wisdom_badge = outcome.badge

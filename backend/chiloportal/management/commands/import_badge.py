@@ -3,7 +3,7 @@
 #
 #   python manage.py import_badge --url=<バッジの JSON の URL> --pcid=<カテゴリの ID>
 #
-# 管理画面からは、URL・CSV・取り込み直しで取り込める（結果も残る）。
+# 管理画面からは、URL・CSV・再取り込みで取り込める（結果も残る）。
 #
 import logging
 

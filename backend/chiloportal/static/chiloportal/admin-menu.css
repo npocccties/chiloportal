@@ -1,0 +1,9 @@
+/* 管理画面のメニュー（トップ・サイドバー）と「やること」。templates/admin/base_site.html で全画面に読み込む */
+/* トップのメニューも、サイドバーと同じ見た目（分類の帯と項目の行）にして、箱を並べる */
+/* 上から下へ流して列に分ける（左右の段をそろえないので、すき間ができず、番号の順に縦に読める） */
+.menu-home { columns: 260px; column-gap: 20px; }
+.menu-home .module { margin: 0 0 20px; break-inside: avoid; display: inline-block; width: 100%; }
+.menu-home .module th, .menu-home .module caption { padding-left: 16px; }
+.menu-home .module th { width: 100%; }
+.menu-todo-module .menu-todo-count, #nav-sidebar .menu-todo-module .menu-todo-count { white-space: nowrap; text-align: right; padding-right: 16px; font-weight: 600; }
+#nav-sidebar .menu-todo-module th { padding-left: 16px; }

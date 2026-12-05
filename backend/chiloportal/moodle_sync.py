@@ -7,7 +7,7 @@
 #   3. 取り込み済みのバッジ（取り込み対象から除外したものは除く）について、
 #      ・Moodle で無効・削除 → ポータル非表示（Moodle で無効・削除）
 #      ・Moodle で有効に戻った → ポータル非表示
-#      ・中身が変わった（revision が違う） → 取り込み直す
+#      ・中身が変わった（revision が違う） → 再取り込みする
 #   4. 「自動で取り込む」の Moodle では、まだ取り込んでいない有効な能力バッジを取り込む
 # 3 と 4 の取り込みは、同じ依頼の行（ImportItem）として、ほかの取り込みと同じように処理する。
 #
@@ -175,7 +175,7 @@ def imported_badges(moodle):
 
 
 def apply_badges(moodle, job, badges):
-    """受け取った一覧を反映し、取り込み直し・自動の取り込みを依頼の行に入れる。結果のまとめを返す。"""
+    """受け取った一覧を反映し、再取り込み・自動の取り込みを依頼の行に入れる。結果のまとめを返す。"""
     now = timezone.now()
     imported = imported_badges(moodle)
     if not badges and imported:
@@ -204,7 +204,7 @@ def apply_badges(moodle, job, badges):
             rows_by_id[row.moodle_badge_id] = row
         MoodleBadge.objects.filter(pk__in=[row.pk for row in existing.values()]).delete()
 
-        # 2. 取り込み済みのバッジの非表示の連動と、取り込み直し
+        # 2. 取り込み済みのバッジの非表示の連動と、再取り込み
         items = []
         hidden = restored = reimport = 0
         for badge in imported:
@@ -240,7 +240,7 @@ def apply_badges(moodle, job, badges):
 
     parts = [f"バッジ {len(badges)} 件を受け取りました"]
     if reimport:
-        parts.append(f"取り込み直し {reimport}")
+        parts.append(f"再取り込み {reimport}")
     if hidden:
         parts.append(f"非表示 {hidden}")
     if restored:

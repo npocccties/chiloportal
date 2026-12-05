@@ -114,24 +114,38 @@ def locked(queryset):
     return models.WisdomBadges.objects.filter(pk__in=queryset.values("pk")).order_by("pk").select_for_update()
 
 
-class KnowledgeBadgesInline(admin.TabularInline):
-    model = models.KnowledgeBadges
-    fk_name = "wisdom_badges"
-    fields = ["name", "badge_class_id"]
-    readonly_fields = fields
+class ReadOnlyInline(admin.TabularInline):
+    """Moodle から取り込んだ子のデータを、親の画面に見るだけで並べる。
+
+    見られるかは、その子のデータの画面（ModelAdmin）と同じ判定にする。インラインの既定の判定は Django の権限
+    （view）を見るので、権限を付けていない機関管理者には表が出なくなる。
+    """
+
     extra = 0
     can_delete = False
-    show_change_link = True
-    verbose_name_plural = "スタンプ（Moodle の順番）"
+    # 最初の列（名前）を、その子のデータの画面へのリンクにする（Django の既定の表は名前を2回出すので使わない）
+    template = "admin/chiloportal/edit_inline/readonly_tabular.html"
 
-    def get_queryset(self, request):
-        return super().get_queryset(request).order_by("pk")
+    def has_view_permission(self, request, obj=None):
+        model_admin = self.admin_site._registry.get(self.model)
+        return model_admin is not None and model_admin.has_view_permission(request)
 
     def has_add_permission(self, request, obj=None):
         return False
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+class KnowledgeBadgesInline(ReadOnlyInline):
+    model = models.KnowledgeBadges
+    fk_name = "wisdom_badges"
+    fields = ["name", "badge_class_id"]
+    readonly_fields = fields
+    verbose_name_plural = "スタンプ（Moodle の順番）"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).order_by("pk")
 
 
 class WisdomBadgesForm(forms.ModelForm):
@@ -146,9 +160,9 @@ class WisdomBadgesForm(forms.ModelForm):
         if status is None:
             return
         if self.instance.status == models.WisdomBadges.Status.AUTO_HIDDEN:
-            # Moodle で無効・削除されたバッジは、Moodle で有効にして取り込み直すまで公開できない
+            # Moodle で無効・削除されたバッジは、Moodle で有効にして再取り込みするまで公開できない
             status.disabled = True
-            status.help_text = "Moodle で無効・削除されているため、ここでは変えられません。Moodle で有効にしてから取り込み直してください。"
+            status.help_text = "Moodle で無効・削除されているため、ここでは変えられません。Moodle で有効にしてから再取り込みしてください。"
         else:
             # 「自動で非表示」は Moodle との連携だけが設定する。手で選べるのは公開と非表示
             status.choices = [c for c in status.choices if c[0] != models.WisdomBadges.Status.AUTO_HIDDEN]
@@ -157,7 +171,7 @@ class WisdomBadgesForm(forms.ModelForm):
 @admin.register(models.WisdomBadges)
 class WisdomBadgesAdmin(IssuerScoped):
     form = WisdomBadgesForm
-    # Moodle から取り込む項目は、ポータルでは書き換えない（Moodle で直して取り込み直す）
+    # Moodle から取り込む項目は、ポータルでは書き換えない（Moodle で直して再取り込みする）
     moodle_fields = [
         "name",
         "description",
@@ -177,7 +191,7 @@ class WisdomBadgesAdmin(IssuerScoped):
             {"fields": ["status", "portal_category", "labels", "new_dismissed", "issuer", "published_at"]},
         ),
         (
-            "表示用の画像（取り込み直しても変わらない）",
+            "表示用の画像（再取り込みしても変わらない）",
             {"fields": ["image_preview", "display_image"]},
         ),
         ("Moodle から取り込んだ内容", {"fields": ["import_excluded", *moodle_fields]}),
@@ -277,7 +291,7 @@ class WisdomBadgesAdmin(IssuerScoped):
     def excluded_mark(self, obj):
         return check_mark(obj.import_excluded)
 
-    @admin.action(description="選んだバッジを Moodle から取り込み直す")
+    @admin.action(description="選んだバッジを Moodle から再取り込みする")
     def reimport(self, request, queryset):
         from .importer import create_job
 
@@ -290,7 +304,7 @@ class WisdomBadgesAdmin(IssuerScoped):
         url = reverse("admin:chiloportal_importjob_change", args=[job.pk])
         self.message_user(
             request,
-            format_html('{} 件のバッジの取り込み直しを依頼しました。<a href="{}">進み具合と結果</a>', len(badges), url),
+            format_html('{} 件のバッジの再取り込みを依頼しました。<a href="{}">進み具合と結果</a>', len(badges), url),
             messages.SUCCESS,
         )
 
@@ -305,6 +319,19 @@ class WisdomBadgesAdmin(IssuerScoped):
         self.message_user(request, f"{count} 件のバッジの除外を外しました。", messages.SUCCESS)
 
 
+class CriteriaInline(ReadOnlyInline):
+    """スタンプの画面に、そのスタンプのクライテリアを Moodle の順番で並べる（開くとクライテリアの画面に移る）。"""
+
+    model = models.Criteria
+    fk_name = "knowledge_badges"
+    fields = ["name", "type"]
+    readonly_fields = fields
+    verbose_name_plural = "クライテリア（Moodle の順番）"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).order_by("sort_key", "pk")
+
+
 @admin.register(models.KnowledgeBadges)
 class KnowledgeBadgesAdmin(IssuerScoped):
     issuer_path = "wisdom_badges__issuer"
@@ -312,6 +339,7 @@ class KnowledgeBadgesAdmin(IssuerScoped):
     list_select_related = ["wisdom_badges"]
     search_fields = ["name", "description", "tags", "wisdom_badges__name", "badge_class_id"]
     ordering = ["-pk"]
+    inlines = [CriteriaInline]
 
     def has_change_permission(self, request, obj=None):
         # 中身はすべて Moodle から取り込むので、見るだけにする
@@ -319,7 +347,9 @@ class KnowledgeBadgesAdmin(IssuerScoped):
 
 
 @admin.register(models.Criteria)
-class CriteriaAdmin(OverallAdminOnly):
+class CriteriaAdmin(IssuerScoped):
+    # スタンプと同じく、機関管理者には担当機関のバッジのクライテリアだけを見せる（見るだけ）
+    issuer_path = "knowledge_badges__wisdom_badges__issuer"
     list_display = ["name", "type", "knowledge_badges", "sort_key"]
     list_select_related = ["knowledge_badges"]
     search_fields = ["name", "knowledge_badges__name"]
@@ -1080,7 +1110,7 @@ class MoodleAdmin(OverallAdminOnly):
     def issuer_names(self, obj):
         return "、".join(str(issuer) for issuer in obj.issuers.all())
 
-    @admin.display(description="取り込める候補", ordering="candidates")
+    @admin.display(description="取り込み候補", ordering="candidates")
     def candidate_count(self, obj):
         url = reverse("admin:chiloportal_moodlebadge_changelist") + f"?moodle__id__exact={obj.pk}"
         return format_html('<a href="{}">{} 件</a>', url, obj.candidates)
@@ -1149,7 +1179,7 @@ class MoodleAdmin(OverallAdminOnly):
 
 
 class MoodleBadgeShowFilter(admin.SimpleListFilter):
-    """既定は、取り込める候補（まだ取り込んでいない、有効な能力バッジ）だけを出す。"""
+    """既定は、取り込み候補（まだ取り込んでいない、有効な能力バッジ）だけを出す。"""
 
     title = "表示"
     parameter_name = "show"
@@ -1161,7 +1191,7 @@ class MoodleBadgeShowFilter(admin.SimpleListFilter):
         yield {
             "selected": self.value() is None,
             "query_string": changelist.get_query_string(remove=[self.parameter_name]),
-            "display": "取り込める候補",
+            "display": "取り込み候補",
         }
         for value, label in self.lookup_choices:
             yield {
@@ -1175,7 +1205,7 @@ class MoodleBadgeShowFilter(admin.SimpleListFilter):
             return queryset
         if self.value() == "wisdom":
             return queryset.filter(is_wisdom=True)
-        return queryset.filter(is_wisdom=True, status=models.MoodleBadge.Status.ACTIVE, wisdom_badge__isnull=True)
+        return models.MoodleBadge.candidates(queryset)
 
 
 @admin.register(models.MoodleBadge)
@@ -1256,7 +1286,7 @@ class ImportJobAddForm(forms.ModelForm):
         label="カテゴリ",
         queryset=models.PortalCategory.objects.order_by("sort_key", "pk"),
         required=False,
-        help_text="URL で取り込むときのカテゴリ。新しく取り込むバッジに設定する（取り込み直しでは変えない）。あとで管理画面で設定してもよい。",
+        help_text="URL で取り込むときのカテゴリ。新しく取り込むバッジに設定する（再取り込みでは変えない）。あとで管理画面で設定してもよい。",
     )
     csv_file = forms.FileField(
         label="CSV",

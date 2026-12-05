@@ -1,0 +1,25 @@
+{% extends "admin/change_form.html" %}
+{% load i18n admin_menu admin_urls %}
+{% comment %}編集・追加の画面の見出しとパンくずを、メニューの番号と名前にそろえる。{% endcomment %}
+{% block breadcrumbs %}
+{% menu_entry opts add as menu %}
+{% if menu %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+&rsaquo; {{ menu.group.number }} {{ menu.group.name }}
+&rsaquo; {% if menu.entry.view == "add" %}{{ menu.entry.number }} {{ menu.entry.label }}{% else %}{% if has_view_permission %}<a href="{% url opts|admin_urlname:'changelist' %}">{{ menu.entry.number }} {{ menu.entry.label }}</a>{% else %}{{ menu.entry.number }} {{ menu.entry.label }}{% endif %}
+&rsaquo; {% if add %}追加{% else %}{{ original|truncatewords:"18" }}{% endif %}{% endif %}
+</div>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+{% block content_title %}
+{% menu_entry opts add as menu %}
+{% if menu %}
+<h1>{{ menu.entry.number }} {{ menu.entry.label }}{% if not add and not has_change_permission %}（見るだけ）{% endif %}</h1>
+{% if menu.entry.view == "add" %}<p class="help menu-lead">{{ menu.entry.lead }}</p>{% endif %}
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+{% block content_subtitle %}
+{% menu_entry opts add as menu %}
+{% if menu and add and menu.entry.view != "add" %}<h2>追加</h2>{% else %}{{ block.super }}{% endif %}
+{% endblock %}

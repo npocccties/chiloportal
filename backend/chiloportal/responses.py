@@ -188,7 +188,7 @@ def to_wisdom_badge(
             and not wisdom_badge.new_dismissed
             and wisdom_badge.published_at >= new_mark.since
         ),
-        # NEW の色（管理画面の「表示の設定」で選ぶ。ラベルと同じ色の名前）
+        # NEW の色（管理画面の「6-3 NEW 表示期間・並び順の初期値の設定」で選ぶ。ラベルと同じ色の名前）
         "new_color": new_mark.color,
         "labels": [{"name": label.name, "color": label.color} for label in wisdom_badge.labels.all()],
         "detail": {
