@@ -1,0 +1,20 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_menu %}
+{% comment %}一覧の見出しとパンくずを、メニューの番号と名前にそろえ、見出しの下に「この画面でできること」を出す。{% endcomment %}
+{% block breadcrumbs %}
+{% menu_entry cl.opts as menu %}
+{% if menu %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+&rsaquo; {{ menu.group.number }} {{ menu.group.name }}
+&rsaquo; {{ menu.entry.number }} {{ menu.entry.label }}
+</div>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+{% block content_title %}
+{% menu_entry cl.opts as menu %}
+{% if menu %}
+<h1>{{ menu.entry.number }} {{ menu.entry.label }}</h1>
+<p class="help menu-lead">{{ menu.entry.lead }}</p>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}

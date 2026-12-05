@@ -9,6 +9,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from . import admin_menu
 from .auth import get_shibboleth_attributes
 
 
@@ -16,6 +17,17 @@ class ChiloportalAdminSite(admin.AdminSite):
     site_header = "CHiLO-Portal 管理画面"
     site_title = "CHiLO-Portal 管理画面"
     index_title = "管理メニュー"
+
+    def get_app_list(self, request, app_label=None):
+        # トップとサイドバーのメニューは、番号付きの分類に組み直す（admin_menu.py）。アプリごとの画面は今のまま
+        app_list = super().get_app_list(request, app_label)
+        if app_label is not None:
+            return app_list
+        return admin_menu.build(app_list)
+
+    def index(self, request, extra_context=None):
+        extra_context = {**(extra_context or {}), "todo": admin_menu.todo(request, self)}
+        return super().index(request, extra_context)
 
     def login(self, request, extra_context=None):
         # ログインは ShibbolethSessionMiddleware が行う。ここでは、ログインできなかった理由に応じて案内する

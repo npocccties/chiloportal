@@ -107,6 +107,10 @@ Reactコンポーネント。
 * Django の管理画面で DB に対して編集を行うことが出来るが、その対象を定義。
 * models.py の中のクラスを指定。
 
+#### backend/chiloportal/admin_menu.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/admin_menu.py))
+
+管理画面のメニュー（番号付きの分類と項目名、開いた画面に出す説明）と、トップの「やること」を定義。メニュー・見出し・パンくずのテンプレートは `templates/admin/` にある。
+
 #### backend/chiloportal/apps.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/apps.py))
 
 アプリケーション構成を定義。
@@ -133,7 +137,7 @@ Reactコンポーネント。
 
 #### backend/chiloportal/moodle_sync.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/moodle_sync.py))
 
-Moodle との連携を定義。Moodle のプラグイン local_chiloportal からバッジの一覧を受け取り、候補の一覧、取り込み直し、Moodle で無効・削除されたバッジの非表示を行う。
+Moodle との連携を定義。Moodle のプラグイン local_chiloportal からバッジの一覧を受け取り、候補の一覧、再取り込み、Moodle で無効・削除されたバッジの非表示を行う。
 
 #### backend/chiloportal/tokens.py ([code](https://github.com/npocccties/chiloportal/tree/main/backend/chiloportal/tokens.py))
 
