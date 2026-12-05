@@ -19,7 +19,8 @@
      </tr></thead>
      <tbody>
      {% for inline_admin_form in inline_admin_formset %}
-        <tr class="form-row">
+        {# has_original：保存済みの行の印。ないと inlines.js が新しい行とみなして削除のボタンを付ける #}
+        <tr class="form-row has_original">
         {% for fieldset in inline_admin_form %}
           {% for line in fieldset %}
             {% for field in line %}
