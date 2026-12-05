@@ -16,6 +16,8 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<BadgeStatusResponse | string>,
 ) {
+  // 利用者ごとの内容なので、エラーも含めてどの応答もキャッシュさせない
+  res.setHeader("Cache-Control", "private, no-store");
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     return res.status(405).send("405 Method Not Allowed");
@@ -35,16 +37,15 @@ export default async function handler(
       title: "Unreadable error response from the wallet",
     }));
     console.error(`badge status list: ${statusCode} ${title}`);
-    return res
-      .status(statusCode)
-      .send(`${statusCode} Failed to fetch badge status`);
+    // エラーとして扱えない状態コード（3xx など）は 502 にそろえる
+    const status = statusCode >= 400 ? statusCode : 502;
+    return res.status(status).send(`${status} Failed to fetch badge status`);
   }
   const badgeStatusList: BadgeStatusList =
     // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
     response.user_badgestatuslist.lms_badge_list ?? [];
   // @ts-expect-error https://github.com/npocccties/chilowallet/issues/92
   const errorCode: ErrorCode = response.user_badgestatuslist.error_code;
-  res.setHeader("Cache-Control", "private, no-store");
   return res.status(200).json({
     ...toDashboardLists(badgeStatusList),
     ...(errorCode && { errorCode }),

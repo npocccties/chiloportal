@@ -53,6 +53,7 @@ describe("ダッシュボードの一覧の API", () => {
   test("GET 以外は 405 で、ウォレットに問い合わせない", async () => {
     const res = await call({ method: "POST" });
     expect(res.statusCode).toBe(405);
+    expect(res.headers["Cache-Control"]).toBe("private, no-store");
     expect(walletGet).not.toHaveBeenCalled();
   });
 
@@ -105,11 +106,19 @@ describe("ダッシュボードの一覧の API", () => {
     const res = await call();
     expect(res.statusCode).toBe(401);
     expect(res.body).not.toContain("internal detail");
+    expect(res.headers["Cache-Control"]).toBe("private, no-store");
   });
 
   test("ウォレットのエラーの本文が読めなくても 502 で返す", async () => {
     walletGet.mockRejectedValue(new Error("wallet"));
     getErrorProps.mockRejectedValue(new SyntaxError("broken json"));
+    const res = await call();
+    expect(res.statusCode).toBe(502);
+  });
+
+  test("エラーとして扱えない状態コードは 502 にそろえる", async () => {
+    walletGet.mockRejectedValue(new Error("wallet"));
+    getErrorProps.mockResolvedValue({ statusCode: 302, title: "redirect" });
     const res = await call();
     expect(res.statusCode).toBe(502);
   });

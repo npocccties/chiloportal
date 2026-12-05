@@ -1,6 +1,7 @@
 from rest_framework.test import APIRequestFactory
 from .base_api_view_tests import BaseAPIViewTests
 from ....views import *
+from ....models import Stage
 
 
 class FrameworkStageTests(BaseAPIViewTests):
@@ -71,6 +72,16 @@ class FrameworkStageTests(BaseAPIViewTests):
         factory = APIRequestFactory()
         view = FrameworkStageList.as_view()
         consumers, frameworks = self.create_test_framework_data(1)
+        self.request_normal_zero_array(
+            factory, view, self.framework_stage_list_url, {"framework_id": frameworks[0].id}
+        )
+
+    def test_framework_stage_list_200_only_password_stages(self):
+        """パスワード付き（e-ポートフォリオ用）のステージしかないフレームワークも、空で返す（#4）"""
+        factory = APIRequestFactory()
+        view = FrameworkStageList.as_view()
+        consumers, frameworks, fields, stages, goals = self.create_test_goal_data(1)
+        Stage.objects.filter(pk=stages[0].pk).update(password="secret")
         self.request_normal_zero_array(
             factory, view, self.framework_stage_list_url, {"framework_id": frameworks[0].id}
         )
