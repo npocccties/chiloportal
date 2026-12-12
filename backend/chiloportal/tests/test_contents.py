@@ -334,13 +334,13 @@ class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(PortalCategory.objects.get(pk=category.pk).is_featured)
         settings = PortalSettings.load()
-        response = self.client.post(
-            reverse("admin:chiloportal_portalsettings_change", args=[settings.pk]),
-            {"new_badge_days": 180, "new_color": settings.new_color, "default_sort": settings.default_sort},
-        )
-        self.assertEqual(response.status_code, 302)
-        # チェックを外して保存すると、教員育成指標を出さない
+        url = reverse("admin:chiloportal_portalsettings_change", args=[settings.pk])
+        data = {"new_badge_days": 180, "new_color": settings.new_color, "default_sort": settings.default_sort}
+        # チェックを外して保存すると、教員育成指標を出さない。付けて保存すると、出す
+        self.assertEqual(self.client.post(url, data).status_code, 302)
         self.assertFalse(PortalSettings.load().show_frameworks)
+        self.assertEqual(self.client.post(url, {**data, "show_frameworks": "on"}).status_code, 302)
+        self.assertTrue(PortalSettings.load().show_frameworks)
 
     def test_issuer_admin_edits_own_issuer_page(self):
         self.login(self.issuer_admin)
