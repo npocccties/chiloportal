@@ -70,8 +70,12 @@ export default function DiscoverNav(
   return (
     <nav className={props.className}>
       <ul className="flex flex-col gap-2">
-        {topLinks.map((link, index) => (
-          <DiscoverLinkItem key={index} link={link} onClick={props.onClick} />
+        {topLinks.map((link) => (
+          <DiscoverLinkItem
+            key={`${link.title}:${link.slug ?? link.url}`}
+            link={link}
+            onClick={props.onClick}
+          />
         ))}
         <li>
           <Link
@@ -267,8 +271,12 @@ export default function DiscoverNav(
             )}
           </li>
         )}
-        {bottomLinks.map((link, index) => (
-          <DiscoverLinkItem key={index} link={link} onClick={props.onClick} />
+        {bottomLinks.map((link) => (
+          <DiscoverLinkItem
+            key={`${link.title}:${link.slug ?? link.url}`}
+            link={link}
+            onClick={props.onClick}
+          />
         ))}
       </ul>
     </nav>

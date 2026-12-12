@@ -312,6 +312,36 @@ class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
             f"{prefix}-MAX_NUM_FORMS": "1000",
         }
 
+    def test_discover_link_is_saved_and_unsafe_url_is_rejected(self):
+        self.login(self.overall)
+        url = reverse("admin:chiloportal_sitepage_add")
+        data = {"kind": "link", "title": "マニュアル", "nav_position": "top", "sort_key": 1}
+        # javascript: などの URL は、サイドメニューに出すリンクでも保存できない
+        response = self.client.post(url, {**data, "url": "javascript:alert(1)"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(SitePage.objects.exists())
+        response = self.client.post(url, {**data, "url": "https://example.org/manual"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SitePage.objects.get().nav_position, SitePage.NavPosition.TOP)
+
+    def test_overall_admin_sets_featured_and_frameworks(self):
+        self.login(self.overall)
+        category = PortalCategory.objects.create(name="セミナー", sort_key=1)
+        response = self.client.post(
+            reverse("admin:chiloportal_portalcategory_change", args=[category.pk]),
+            {"name": "セミナー", "sort_key": 1, "is_featured": "on"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(PortalCategory.objects.get(pk=category.pk).is_featured)
+        settings = PortalSettings.load()
+        response = self.client.post(
+            reverse("admin:chiloportal_portalsettings_change", args=[settings.pk]),
+            {"new_badge_days": 180, "new_color": settings.new_color, "default_sort": settings.default_sort},
+        )
+        self.assertEqual(response.status_code, 302)
+        # チェックを外して保存すると、教員育成指標を出さない
+        self.assertFalse(PortalSettings.load().show_frameworks)
+
     def test_issuer_admin_edits_own_issuer_page(self):
         self.login(self.issuer_admin)
         url = reverse("admin:chiloportal_issuerpage_change", args=[self.univ.pk])

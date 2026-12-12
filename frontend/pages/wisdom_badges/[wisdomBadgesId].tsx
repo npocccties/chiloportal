@@ -58,6 +58,7 @@ export const getServerSideProps = withLayoutProps(async function ({
               published_only: true,
             },
           });
+    // 設定を読めないときは、今までどおり「認定している教育委員会を見る」を出す（設定を読めないだけでページをエラーにしない）
     const site = await getSite().catch(() => null);
     return {
       props: {

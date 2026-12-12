@@ -106,12 +106,16 @@ export const getServerSideProps = withLayoutProps(async function ({
   query,
 }: Context): Promise<GetServerSidePropsResult<ErrorProps | Props>> {
   try {
-    const issuers = await client.issuer.list.$get();
-    const portalCategories = await client.portalCategory.list.$get({
-      query: { published_only: true },
-    });
-    // サイドメニューの設定。得られなければ、リンクなし・教員育成指標を出す（今までどおり）
-    const site = await getSite().catch(() => null);
+    // サイドメニューの設定は、ほかの一覧と並べて取る。
+    // 得られなければ、リンクなし・教員育成指標を出す（今までどおりの表示）にする。設定を読めないだけでページを
+    // エラーにしないため。「出さない」設定のときに API が一時的に失敗すると、その間だけ教員育成指標が出る
+    const [issuers, portalCategories, site] = await Promise.all([
+      client.issuer.list.$get(),
+      client.portalCategory.list.$get({
+        query: { published_only: true },
+      }),
+      getSite().catch(() => null),
+    ]);
     const discoverLinks = site?.discover_links ?? [];
     const showFrameworks = site?.show_frameworks ?? true;
     // 教員育成指標を出さない設定なら、教育委員会と教員育成指標を取らず、教員育成指標の一覧も開かない
