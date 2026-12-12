@@ -16,11 +16,12 @@ import {
   Stage,
   FieldDetail,
   Field3d,
+  DiscoverLink,
 } from "api/@types";
 import parsePageQuery from "lib/parse-page-query";
 import { Sort, parseSortQuery } from "lib/sort";
 import { NEXT_PUBLIC_API_MOCKING } from "lib/env";
-import { withLayoutProps } from "lib/site";
+import { getSite, withLayoutProps } from "lib/site";
 
 type AllBadgesQuery = {
   by?: "all";
@@ -88,6 +89,10 @@ export type Nav = {
   portalCategories: PortalCategory[];
   consumers: Consumer[];
   frameworks: Record<Consumer["consumer_id"], Framework[]>;
+  /** サイドメニューの先頭・最後に出すリンク（管理画面の 5-2 で設定） */
+  discoverLinks: DiscoverLink[];
+  /** 教員育成指標を出すか（管理画面の 6-3 で設定） */
+  showFrameworks: boolean;
 };
 export type Props = (
   | AllBadges
@@ -101,11 +106,20 @@ export const getServerSideProps = withLayoutProps(async function ({
   query,
 }: Context): Promise<GetServerSidePropsResult<ErrorProps | Props>> {
   try {
-    const issuers = await client.issuer.list.$get();
-    const portalCategories = await client.portalCategory.list.$get({
-      query: { published_only: true },
-    });
-    const consumers = await client.consumer.list.$get();
+    // サイドメニューの設定は、ほかの一覧と並べて取る。
+    // 得られなければ、リンクなし・教員育成指標を出す（今までどおりの表示）にする。設定を読めないだけでページを
+    // エラーにしないため。「出さない」設定のときに API が一時的に失敗すると、その間だけ教員育成指標が出る
+    const [issuers, portalCategories, site] = await Promise.all([
+      client.issuer.list.$get(),
+      client.portalCategory.list.$get({
+        query: { published_only: true },
+      }),
+      getSite().catch(() => null),
+    ]);
+    const discoverLinks = site?.discover_links ?? [];
+    const showFrameworks = site?.show_frameworks ?? true;
+    // 教員育成指標を出さない設定なら、教育委員会と教員育成指標を取らず、教員育成指標の一覧も開かない
+    const consumers = showFrameworks ? await client.consumer.list.$get() : [];
     const frameworks = await Promise.all(
       consumers.map(({ consumer_id }) =>
         client.consumer.framework.list
@@ -138,6 +152,8 @@ export const getServerSideProps = withLayoutProps(async function ({
           portalCategories,
           consumers,
           frameworks,
+          discoverLinks,
+          showFrameworks,
           issuer,
         },
       };
@@ -168,11 +184,15 @@ export const getServerSideProps = withLayoutProps(async function ({
           portalCategories,
           consumers,
           frameworks,
+          discoverLinks,
+          showFrameworks,
           portalCategory,
         },
       };
     }
     if (query.by === "framework") {
+      if (!showFrameworks)
+        return { props: { title: "Not Found", statusCode: 404 } };
       const consumer = await client.consumer.$get({
         query: { consumer_id: Number(query.consumer_id) },
       });
@@ -219,6 +239,8 @@ export const getServerSideProps = withLayoutProps(async function ({
           portalCategories,
           consumers,
           frameworks,
+          discoverLinks,
+          showFrameworks,
           consumer,
           framework,
           stages,
@@ -243,6 +265,8 @@ export const getServerSideProps = withLayoutProps(async function ({
         portalCategories,
         consumers,
         frameworks,
+        discoverLinks,
+        showFrameworks,
       },
     };
   } catch (e) {

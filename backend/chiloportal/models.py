@@ -315,6 +315,11 @@ class PortalCategory(models.Model):
     sort_key = models.IntegerField(
         "表示順", blank=True, help_text="小さい順に表示する。空のまま保存すると末尾の番号が入る。"
     )
+    is_featured = models.BooleanField(
+        "サイドメニューで目立たせる",
+        default=False,
+        help_text="「研修コースを探す」のサイドメニューで、「カテゴリ」の一覧から外し、単独の項目として出す。",
+    )
 
     class Meta:
         managed = True
@@ -426,6 +431,12 @@ class PortalSettings(models.Model):
     )
     new_color = models.CharField(
         "NEW の色", max_length=16, choices=Label.Color.choices, default=Label.Color.RED
+    )
+    show_frameworks = models.BooleanField(
+        "教員育成指標を出す",
+        default=True,
+        help_text="外すと、ポータルに教員育成指標を出さない（「研修コースを探す」のサイドメニュー・教員育成指標の一覧・"
+        "バッジの詳細の「認定している教育委員会を見る」）。データは消さない。",
     )
 
     class Meta:
@@ -699,6 +710,20 @@ class SitePage(models.Model):
         help_text="外部リンクの URL、またはポータルの中の / から始まるパス（例：/discover）。固定ページでは使わない。",
     )
     in_menu = models.BooleanField("メニュー・フッターに出す", default=False)
+
+    class NavPosition(models.TextChoices):
+        NONE = "", "出さない"
+        TOP = "top", "先頭（「すべてのコース」の上）"
+        BOTTOM = "bottom", "最後（教員育成指標の下）"
+
+    nav_position = models.CharField(
+        "研修コースを探すのサイドメニュー",
+        max_length=8,
+        choices=NavPosition.choices,
+        default=NavPosition.NONE,
+        blank=True,
+        help_text="マニュアルなどへのリンクを、「研修コースを探す」のサイドメニューに出す。同じ位置のものは表示順に並ぶ。",
+    )
     sort_key = models.IntegerField("表示順", blank=True, help_text=SORT_KEY_HELP)
     updated_at = models.DateTimeField("更新日時", auto_now=True)
 

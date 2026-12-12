@@ -6,7 +6,7 @@ import { client, getErrorProps } from "lib/client";
 import title from "lib/title";
 import { BadgeDetail1, BadgeDetail2 } from "api/@types";
 import Template from "templates/WisdomBadges";
-import { withLayoutProps } from "lib/site";
+import { getSite, withLayoutProps } from "lib/site";
 
 export type Context = {
   params: { wisdomBadgesId: string };
@@ -21,6 +21,8 @@ type ErrorProps = {
 export type Props = {
   wisdomBadges: BadgeDetail1;
   knowledgeBadgesList: BadgeDetail2[];
+  /** 教員育成指標を出すか（出さないなら「認定している教育委員会を見る」も出さない。管理画面の 6-3 で設定） */
+  showFrameworks: boolean;
 };
 
 export const getServerSideProps = withLayoutProps(async function ({
@@ -56,8 +58,14 @@ export const getServerSideProps = withLayoutProps(async function ({
               published_only: true,
             },
           });
+    // 設定を読めないときは、今までどおり「認定している教育委員会を見る」を出す（設定を読めないだけでページをエラーにしない）
+    const site = await getSite().catch(() => null);
     return {
-      props: { wisdomBadges, knowledgeBadgesList },
+      props: {
+        wisdomBadges,
+        knowledgeBadgesList,
+        showFrameworks: site?.show_frameworks ?? true,
+      },
     };
   } catch (e) {
     const errorProps = await getErrorProps(e);

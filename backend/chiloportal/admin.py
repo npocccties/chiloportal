@@ -717,7 +717,7 @@ class LabelAdmin(OverallAdminOnly):
 
 @admin.register(models.PortalSettings)
 class PortalSettingsAdmin(OverallAdminOnly):
-    fields = ["new_badge_days", "new_color", "new_sample", "default_sort"]
+    fields = ["new_badge_days", "new_color", "new_sample", "default_sort", "show_frameworks"]
     readonly_fields = ["new_sample"]
 
     @admin.display(description="NEW の見え方")
@@ -748,8 +748,8 @@ class PortalSettingsAdmin(OverallAdminOnly):
 
 @admin.register(models.PortalCategory)
 class PortalCategoryAdmin(OverallAdminOnly):
-    list_display = ["name", "sort_key", "badge_count"]
-    list_editable = ["sort_key"]
+    list_display = ["name", "sort_key", "is_featured", "badge_count"]
+    list_editable = ["sort_key", "is_featured"]
     ordering = ["sort_key"]
     search_fields = ["name", "description"]
 
@@ -952,16 +952,16 @@ class PostAdmin(IssuerScoped):
 class SitePageForm(forms.ModelForm):
     class Meta:
         model = models.SitePage
-        fields = ["kind", "title", "slug", "body", "url", "in_menu", "sort_key"]
+        fields = ["kind", "title", "slug", "body", "url", "in_menu", "nav_position", "sort_key"]
         widgets = {"body": forms.Textarea(attrs={"rows": 24, "cols": 100})}
 
 
 @admin.register(models.SitePage)
 class SitePageAdmin(OverallAdminOnly):
     form = SitePageForm
-    list_display = ["title", "kind", "address", "in_menu", "sort_key", "updated_at"]
-    list_editable = ["in_menu", "sort_key"]
-    list_filter = ["kind", "in_menu"]
+    list_display = ["title", "kind", "address", "in_menu", "nav_position", "sort_key", "updated_at"]
+    list_editable = ["in_menu", "nav_position", "sort_key"]
+    list_filter = ["kind", "in_menu", "nav_position"]
     search_fields = ["title", "slug", "url", "body"]
 
     @admin.display(description="URL")

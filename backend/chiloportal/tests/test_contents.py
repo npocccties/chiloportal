@@ -20,6 +20,8 @@ from ..models import (
     DashboardSection,
     Issuer,
     LearningContent,
+    PortalCategory,
+    PortalSettings,
     Post,
     SitePage,
     TopButton,
@@ -172,6 +174,44 @@ class ContentsApiTest(MediaTestCase):
         self.assertEqual(site["dashboard"], [{"heading": "マニュアル", "body": "- [マニュアル](https://example.org/manual)"}])
 
 
+class DiscoverNavSettingsTest(TestCase):
+    """研修コースを探すのサイドメニューの設定（リンクの位置・目立たせるカテゴリ・教員育成指標を出すか）。"""
+
+    def test_discover_links_by_position_and_order(self):
+        SitePage.objects.create(kind=SitePage.Kind.LINK, title="マニュアル", url="https://example.org/manual",
+                                nav_position=SitePage.NavPosition.TOP, sort_key=2)
+        SitePage.objects.create(kind=SitePage.Kind.PAGE, title="使い方", slug="howto", body="本文",
+                                nav_position=SitePage.NavPosition.TOP, sort_key=1)
+        SitePage.objects.create(kind=SitePage.Kind.LINK, title="問い合わせ", url="https://example.org/contact",
+                                nav_position=SitePage.NavPosition.BOTTOM, sort_key=3)
+        # 出さないもの（メニュー・フッターだけに出すもの）は入らない
+        SitePage.objects.create(kind=SitePage.Kind.LINK, title="フッターだけ", url="https://example.org/f",
+                                in_menu=True, sort_key=4)
+        site = self.client.get("/api/v1/site/").json()
+        self.assertEqual(
+            site["discover_links"],
+            [
+                {"title": "使い方", "slug": "howto", "url": None, "position": "top"},
+                {"title": "マニュアル", "slug": None, "url": "https://example.org/manual", "position": "top"},
+                {"title": "問い合わせ", "slug": None, "url": "https://example.org/contact", "position": "bottom"},
+            ],
+        )
+        self.assertEqual([m["title"] for m in site["menu"]], ["フッターだけ"])
+
+    def test_show_frameworks_follows_settings(self):
+        self.assertTrue(self.client.get("/api/v1/site/").json()["show_frameworks"])
+        settings = PortalSettings.load()
+        settings.show_frameworks = False
+        settings.save()
+        self.assertFalse(self.client.get("/api/v1/site/").json()["show_frameworks"])
+
+    def test_portal_category_has_featured(self):
+        PortalCategory.objects.create(name="通常", sort_key=1)
+        PortalCategory.objects.create(name="セミナー", sort_key=2, is_featured=True)
+        categories = self.client.get("/api/v1/portalCategory/list/").json()
+        self.assertEqual({c["name"]: c["featured"] for c in categories}, {"通常": False, "セミナー": True})
+
+
 class DashboardMigrationTest(TestCase):
     def test_current_manual_is_kept(self):
         # 今まで画面に直接書いていた「マニュアル」の欄は、マイグレーションで案内として入る
@@ -271,6 +311,36 @@ class ContentsAdminTest(ShibbolethLoginMixin, MediaTestCase):
             f"{prefix}-MIN_NUM_FORMS": "0",
             f"{prefix}-MAX_NUM_FORMS": "1000",
         }
+
+    def test_discover_link_is_saved_and_unsafe_url_is_rejected(self):
+        self.login(self.overall)
+        url = reverse("admin:chiloportal_sitepage_add")
+        data = {"kind": "link", "title": "マニュアル", "nav_position": "top", "sort_key": 1}
+        # javascript: などの URL は、サイドメニューに出すリンクでも保存できない
+        response = self.client.post(url, {**data, "url": "javascript:alert(1)"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(SitePage.objects.exists())
+        response = self.client.post(url, {**data, "url": "https://example.org/manual"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SitePage.objects.get().nav_position, SitePage.NavPosition.TOP)
+
+    def test_overall_admin_sets_featured_and_frameworks(self):
+        self.login(self.overall)
+        category = PortalCategory.objects.create(name="セミナー", sort_key=1)
+        response = self.client.post(
+            reverse("admin:chiloportal_portalcategory_change", args=[category.pk]),
+            {"name": "セミナー", "sort_key": 1, "is_featured": "on"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(PortalCategory.objects.get(pk=category.pk).is_featured)
+        settings = PortalSettings.load()
+        url = reverse("admin:chiloportal_portalsettings_change", args=[settings.pk])
+        data = {"new_badge_days": 180, "new_color": settings.new_color, "default_sort": settings.default_sort}
+        # チェックを外して保存すると、教員育成指標を出さない。付けて保存すると、出す
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertFalse(PortalSettings.load().show_frameworks)
+        self.assertEqual(self.client.post(url, {**data, "show_frameworks": "on"}).status_code, 302)
+        self.assertTrue(PortalSettings.load().show_frameworks)
 
     def test_issuer_admin_edits_own_issuer_page(self):
         self.login(self.issuer_admin)
