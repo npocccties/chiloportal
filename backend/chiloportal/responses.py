@@ -19,6 +19,7 @@ def to_portal_category(pc):
         "description": pc.description,
         "image_url_path": pc.image_url_path,
         "badges_count": pc.wisdom_badges_portal_category__count,
+        "featured": pc.is_featured,
     }
 
 
@@ -71,15 +72,20 @@ def to_post(post):
     return {**to_post_summary(post), "body": post.body}
 
 
-def to_site(menu, top, dashboard_sections):
-    """すべてのページに共通の情報（メニュー・フッター）と、トップページ・ダッシュボードの掲載情報。"""
+def to_menu_item(page):
+    """固定ページは slug、外部リンクは url を返す（もう片方は None）。"""
+    if page.kind == page.Kind.PAGE:
+        return {"title": page.title, "slug": page.slug, "url": None}
+    return {"title": page.title, "slug": None, "url": page.url}
+
+
+def to_site(menu, top, dashboard_sections, discover_links=(), settings=None):
+    """すべてのページに共通の情報（メニュー・フッター）と、トップページ・ダッシュボード・研修コースを探すの掲載情報。"""
     return {
-        "menu": [
-            {"title": page.title, "slug": page.slug, "url": None}
-            if page.kind == page.Kind.PAGE
-            else {"title": page.title, "slug": None, "url": page.url}
-            for page in menu
-        ],
+        "menu": [to_menu_item(page) for page in menu],
+        # 研修コースを探すのサイドメニューに出すリンク（先頭・最後）と、教員育成指標を出すか
+        "discover_links": [{**to_menu_item(page), "position": page.nav_position} for page in discover_links],
+        "show_frameworks": settings.show_frameworks if settings is not None else True,
         "top": {
             "buttons": [{"label": button.label, "url": button.url} for button in top.buttons.all()] if top else [],
             "body": top.body if top else "",

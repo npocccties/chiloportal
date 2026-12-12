@@ -885,10 +885,41 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DashboardSection'
+        discover_links:
+          type: array
+          description: 研修コースを探すのサイドメニューに出すリンク（表示順）
+          items:
+            $ref: '#/components/schemas/DiscoverLink'
+        show_frameworks:
+          type: boolean
+          description: ポータルに教員育成指標を出すか
       required:
         - menu
         - top
         - dashboard
+        - discover_links
+        - show_frameworks
+    DiscoverLink:
+      type: object
+      description: 研修コースを探すのサイドメニューのリンク。固定ページなら slug、外部リンクなら url が入る
+      properties:
+        title:
+          type: string
+        slug:
+          type: string
+          nullable: true
+        url:
+          type: string
+          nullable: true
+        position:
+          type: string
+          enum: [top, bottom]
+          description: top は先頭（「すべてのコース」の上）、bottom は最後（教員育成指標の下）
+      required:
+        - title
+        - slug
+        - url
+        - position
     FieldDetail:
       type: object
       properties:
@@ -963,6 +994,10 @@ components:
         badges_count:
           type: integer
           example: 5
+        featured:
+          type: boolean
+          description: 研修コースを探すのサイドメニューで目立たせる（「カテゴリ」の一覧から外し、単独の項目として出す）
+          example: false
       additionalProperties: false
       required:
         - portal_category_id
@@ -970,6 +1005,7 @@ components:
         - description
         - image_url_path
         - badges_count
+        - featured
     Framework:
       type: object
       properties:
