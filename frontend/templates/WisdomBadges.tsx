@@ -17,6 +17,7 @@ import BadgeMarks from "components/BadgeMarks";
 export default function WisdomBadges({
   wisdomBadges,
   knowledgeBadgesList,
+  showFrameworks,
 }: Props) {
   const [isCopied, setIsCopied] = useState(false);
   const hasStamps = knowledgeBadgesList.length > 0;
@@ -116,18 +117,22 @@ export default function WisdomBadges({
                 スタンプ
               </span>
             </li>
-            <li>
-              <button className="jumpu-text-button text-sm" onClick={onOpen}>
-                認定している教育委員会を見る
-              </button>
-            </li>
+            {showFrameworks && (
+              <li>
+                <button className="jumpu-text-button text-sm" onClick={onOpen}>
+                  認定している教育委員会を見る
+                </button>
+              </li>
+            )}
           </ul>
         </header>
-        <WisdomBadgesDialog
-          wisdomBadges={wisdomBadges}
-          open={open}
-          onClose={onClose}
-        />
+        {showFrameworks && (
+          <WisdomBadgesDialog
+            wisdomBadges={wisdomBadges}
+            open={open}
+            onClose={onClose}
+          />
+        )}
         <p className="text-gray-700 mb-2.5">{wisdomBadges.description}</p>
         <div className="flex justify-end mb-4">
           <button

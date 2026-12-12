@@ -72,6 +72,15 @@ export const site = (): Site => ({
       body: "- [マニュアル](https://example.org/manual)",
     },
   ],
+  discover_links: [
+    {
+      title: "マニュアル",
+      slug: null,
+      url: "https://example.org/manual",
+      position: "top",
+    },
+  ],
+  show_frameworks: true,
 });
 
 export const field = (): FieldDetail => ({
@@ -94,6 +103,7 @@ export const portalCategory = (): PortalCategory => ({
   description: faker.lorem.paragraph(),
   image_url_path: "mock-portal-category.png",
   badges_count: faker.number.int(),
+  featured: false,
 });
 
 export const wisdomBadges = (): BadgeDetail1 => ({
